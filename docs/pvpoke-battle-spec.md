@@ -28,7 +28,7 @@ Out of scope:
 
 ## 3. Terminology
 
-- Battle: a two-side matchup between two Pokémon.
+- Battle: a two-participant matchup between two active Pokémon. This reference describes PvPoke's 1v1 runtime; the project engine generalizes the same rules to multi-Pokémon teams while keeping exactly two participants.
 - Pokémon: a single combatant with base stats, IVs, current HP, energy, and move pools.
 - Fast move: a move that generates energy and is used on a fixed attack cadence.
 - Charged move: a move that costs energy and delivers a heavier attack.
@@ -60,8 +60,8 @@ Primary runtime object:
    - Initializes move pools from the loaded GameMaster data.
 
 2. `Player`
-   - Represents a controller side in a battle.
-   - Tracks shields, switch timer, team roster, and AI/strategy references.
+   - Represents the controller (player) for one participant.
+   - Tracks shields, switch timer, team, and AI/strategy references.
 
 3. `Battle`
    - Manages turns, state transitions, actions, and timeline output.
@@ -390,7 +390,7 @@ The engine emits a timeline of events used for display and analysis. Examples in
 - `faint`
 - `tap interaction wait`
 
-The timeline records the event, the actor, the time, and the turn number. The final battle rating for each side is derived from the remaining HP and inflicted damage:
+The timeline records the event, the actor (participant index), the time, and the turn number. The final battle rating for each side is derived from the remaining HP and inflicted damage:
 
 $$
 \text{rating} = \left\lfloor 500 \cdot \frac{\text{opponent HP damage}}{\text{opponent max HP}} + 500 \cdot \frac{\text{self remaining HP}}{\text{self max HP}} \right\rfloor
@@ -592,7 +592,7 @@ Optional but used by the orchestration/ranking layer:
 
 Semantics:
 
-- `partySize`: size of a roster / team in training-style workflows
+- `partySize`: size of a team in training-style workflows
 - `maxBuffStages`: maximum positive or negative buff stage magnitude
 - `buffDivisor`: base divisor used in buff-multiplier computations
 

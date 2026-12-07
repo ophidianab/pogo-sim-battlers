@@ -162,3 +162,21 @@ The first milestone is complete when the engine can:
 - resolve a full turn without mutating shared state in place
 - produce a deterministic next snapshot and timeline
 - generate a final result payload that matches the accepted contract
+
+## Milestone 2: 3v3 team size (planned)
+
+**Status: Not started**
+
+Milestone 1 keeps the 1v1 compatibility baseline. Milestone 2 extends the same engine and contracts to the standard 3v3 team shape: exactly two participants, each with three Pokémon (one active plus two bench). It does not add additional participants. Multi-Pokémon team support is already implemented; this milestone closes the standard 3v3 shape with fixtures and validation.
+
+### Tasks
+- [ ] Add a 3v3 compatibility fixture covering all three team slots, voluntary swaps, faints, and forced replacements.
+- [ ] Validate observation, forced-switch options, team totals, and ratings for three-Pokémon teams.
+- [ ] Document any remaining PvPoke normalization deltas specific to 3v3.
+- [ ] Confirm replay and determinism at 3v3.
+
+### Acceptance criteria
+- A 3v3 battle runs end-to-end with exactly two participants.
+- Team totals and ratings aggregate all three Pokémon per participant.
+- Swaps, faints, and forced replacements work across the full three-slot team.
+- Committed fixtures and property tests cover the 3v3 shape.

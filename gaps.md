@@ -11,7 +11,7 @@ The main design gaps have been closed. The project now has an accepted architect
 ### 1. Canonical runtime data contracts
 
 - [x] Defined the central immutable game-state snapshot model.
-- [x] Defined the participant roster and team composition schema.
+- [x] Defined the participants and team composition schema.
 - [x] Defined the per-Pokémon runtime state schema, including HP, energy, cooldowns, buffs, shields, and status.
 - [x] Defined the normalized action schema used by the engine.
 - [x] Defined the observation payload schema exposed to players.

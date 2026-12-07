@@ -4,9 +4,9 @@ This file describes the overall design and implementation plan for the Pokémon 
 
 ## 1. Goal
 
-The project’s long-term target is a fully generic NvN battle simulator, with the current milestone still preserving the existing 1v1 battle behavior as the initial compatibility baseline. In practical terms, the standard battle structure for early production use is expected to be 3v3, but the runtime architecture must be capable of scaling beyond that shape without redesign.
+The project’s long-term target is a fully generic team-size simulator. Every battle has exactly two participants (trainers/sides); the notation NvN describes the number of Pokémon on each participant's team (one active plus bench), so 3v3 means three Pokémon per participant. The current milestone still preserves the existing 1v1 behavior as the initial compatibility baseline. In practical terms, the standard battle structure for early production use is expected to be 3v3, but the runtime architecture must be capable of scaling to larger team sizes without redesign.
 
-The engine should therefore model battles as deterministic, turn-based state machines that can be executed for any number of participants while maintaining strong compatibility with the existing battle logic used in the pvpoke repository.
+The engine should therefore model battles as deterministic, turn-based state machines that can be executed for any team size while maintaining strong compatibility with the existing battle logic used in the pvpoke repository.
 
 ## 2. Architectural Principles
 
@@ -20,7 +20,7 @@ The battle loop must never mutate shared state in place during decision-making. 
 
 Each turn is represented as an immutable snapshot of game state. The snapshot contains all information needed to resolve the next action phase:
 
-- participant roster and team composition
+- participants and team composition
 - active slot assignments
 - current HP, energy, cooldowns, and stat stages
 - pending effects and queued actions
@@ -30,7 +30,7 @@ The chain of snapshots produced over the course of a battle should be exportable
 
 ### 2.3 Player entities are registered, not stateful
 
-Player entities are initialized into the simulation as participants, but they are not allowed to own or mutate battle state that the simulation loop depends on. A player’s role is only to answer an action request when the engine asks for one.
+Player entities (controllers) are attached to the two participants at initialization, but they are not allowed to own or mutate battle state that the simulation loop depends on. A player’s role is only to answer an action request when the engine asks for one.
 
 This means:
 
@@ -66,19 +66,19 @@ The engine lives in the `engine/` directory and is responsible for:
 
 ### 3.2 Battle structure
 
-The engine must support a generic participant count, but milestone implementations should still intentionally target the existing 1v1 case and the standard 3v3 battle model.
+The engine must support a generic team size, but milestone implementations should still intentionally target the existing 1v1 case and the standard 3v3 battle model.
 
 Core invariants:
 
 - battles are discrete-turn, deterministic simulations
 - each turn advances one unit of battle progression
-- one or more participants may act per turn according to the engine rules
+- each participant may act per turn according to the engine rules
 - the engine supports both symmetrical and asymmetrical team compositions
 - all battle decisions are resolved through the global state transition function
 
 ### 3.3 Participant model
 
-A participant represents a player or controller side within the simulation. A participant may own multiple Pokémon, but the simulator must not require the participant type itself to hold mutable battle state.
+A participant represents one of the two trainers (sides) in the battle. A participant may own multiple Pokémon, but the simulator must not require the participant type itself to hold mutable battle state. A player is the controller or decision backend attached to a participant; the terms trainer and side are synonyms for participant.
 
 The participant model should support:
 
@@ -91,8 +91,8 @@ The participant model should support:
 
 The simulator should continue to use a team-based structure for Pokémon GO-style combat:
 
-- each participant may have one active Pokémon and a bench or reserve set
-- a team may be 1-to-3 Pokémon in the current 1v1 compatibility path, and can be generalized to a larger roster for NvN
+- each participant has one active Pokémon and a bench of reserve Pokémon
+- a team contains N Pokémon: one active Pokémon plus a bench; the current compatibility baseline is 1v1, the standard shape is 3v3, and larger team sizes use the same structure
 - battle setup receives each Pokémon's species, level, IV spread, and shadow status, then derives its initialized HP and combat stats
 - each Pokémon records HP, energy, cooldowns, stat stages, and current move availability
 - each Pokémon's battle state includes initialized effective attack and defense values derived from its species, IVs, and level/CP multiplier; these are stored before in-battle stat stages and shadow modifiers
@@ -149,7 +149,7 @@ Within a turn, actions execute in this order:
 #### Charged Move Priority (CMP)
 
 When multiple participants use charged moves on the same turn:
-- The participant with the higher attack stat has their charged move resolve first
+- The participant whose active Pokémon has the higher attack stat has their charged move resolve first
 - If attack stats are equal, a 50/50 coin flip determines which charged move resolves first; consume one draw from the deterministic battle RNG state
 - **Cascade consequence**: if a charged move resolves first and causes the target to faint, the target's queued charged move does not fire, and any in-progress fast move is cancelled
 
@@ -182,11 +182,11 @@ These rules ensure the following:
 - **No energy can be spent in the turn it is gained**: energy becomes available only in the following turn
 - **Swaps resolve before damage**: swap timing is deterministic and cannot be affected by incoming damage
 - **CMP controls charged move ordering**: higher attack stat moves resolve first; if fatal, the opponent's charged move is cancelled
-- **Forced-swap options are deterministic**: the living bench options are recorded in roster order; the trainer chooses when multiple options remain, while a sole option is selected automatically
+- **Forced-swap options are deterministic**: the living bench options are recorded in team slot order; the trainer chooses when multiple options remain, while a sole option is selected automatically
 - **Chance-based move effects are deterministic**: the snapshot RNG state advances in a documented order, so fixed initial state and actions produce identical effect outcomes
 - **Voluntary switch cooldown**: a voluntary swap starts a 45-second cooldown; at 500 ms per turn, 90 turns must elapse before another voluntary swap is legal. The swap's own turn advances this timer; forced replacements do not start or reset it.
 
-These rules remain the basis for correctness, even as the number of participants grows from 2 to N.
+These rules remain the basis for correctness, even as team size grows from 1 to N.
 
 ### 4.4 State history and replayability
 
@@ -209,7 +209,7 @@ The player interface must not reveal the full internal engine state. Instead it 
 
 - visible team composition and active Pokémon
 - current HP and energy values that are observable in-game
-- the participant's own stat stages and visible cooldown windows
+- the active Pokémon's stat stages and the participant's visible cooldown windows
 - known move availability and charging state
 - the current turn number or turn phase
 - a limited view of opponent information permitted by the ruleset
@@ -312,17 +312,17 @@ The immediate implementation should remain compatible with the current 1v1 battl
 This includes:
 
 - preserving the existing turn cadence and resolution semantics where applicable
-- keeping the first milestone focused on a single battle shape while the architecture scales
+- keeping the first milestone focused on the 1v1 team shape while the architecture scales
 - confirming that the new action and state interfaces still work for the basic 1v1 path
 
-### 8.2 Scaling toward NvN
+### 8.2 Scaling toward larger teams
 
 Once the 1v1 compatibility contract is stable, the engine can be generalized by:
 
-- widening the participant roster model
-- expanding the visible-state schema to support multi-participant observations
-- generalizing the action resolution stage from pairwise to any number of actors
-- preserving the same immutability and replay principles across all battle sizes
+- widening team-size support beyond the current baseline
+- expanding the visible-state schema to cover larger teams (active plus bench)
+- generalizing action resolution to larger teams while preserving the two-participant model
+- preserving the same immutability and replay principles across all team sizes
 
 ## 9. Required Runtime Properties
 
@@ -361,4 +361,4 @@ The work is considered complete when:
 - player entities are registered externally and act only through a limited observation/action interface
 - the battle history is exportable for review and analysis
 - the TUI exists as a separate component for manual verification
-- the architecture supports 1v1 milestone usage while remaining extensible to generic NvN battles
+- the architecture supports 1v1 milestone usage while remaining extensible to generic team sizes (NvN)

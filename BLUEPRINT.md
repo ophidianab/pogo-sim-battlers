@@ -4,7 +4,7 @@ Status: Draft derived from the project specification and supporting design notes
 
 ## 1. Objective
 
-Create a deterministic, turn-based Pokémon GO battle engine that preserves a 1v1 compatibility baseline while remaining extensible toward generic NvN battle execution.
+Create a deterministic, turn-based Pokémon GO battle engine that preserves a 1v1 compatibility baseline while remaining extensible toward generic NvN team sizes. Every battle has exactly two participants (trainers/sides); NvN describes the number of Pokémon per participant.
 
 The implementation should be structured around:
 
@@ -21,7 +21,7 @@ The implementation should be structured around:
 - The engine must be deterministic under a fixed input set and random seed.
 - Battle logic must operate from immutable snapshot transitions.
 - Player logic must remain external to the engine runtime state.
-- The engine must support a 1v1 milestone while remaining scalable to larger participant counts.
+- The engine must support a 1v1 milestone while remaining scalable to larger team sizes.
 
 ### Compatibility constraints
 
@@ -71,7 +71,7 @@ Contract style decision:
 
 Required categories of data:
 
-- participant roster
+- participants
 - team composition and active slots
 - current HP and energy
 - cooldown information
@@ -94,11 +94,11 @@ Initial JSON-style shape for the snapshot root:
 }
 ```
 
-The `participants` array will contain ordered participant entries with per-side roster and active-slot information, and the implementation will later map this contract into Rust structs.
+The `participants` array will contain ordered participant entries with per-side team and active-slot information, and the implementation will later map this contract into Rust structs.
 
 `rngState` is the persisted 64-bit SplitMix64 state used for probabilistic battle effects. A new battle may set it to its chosen seed; omitted values default to zero. It advances once for each effect roll whose probability is strictly between zero and one; guaranteed and impossible effects consume no draw.
 
-Each `pendingForcedSwaps` entry contains the participant ID and the eligible bench slot IDs in roster order. It is empty unless a faint leaves that participant with multiple living replacements to choose from; a sole replacement is selected automatically.
+Each `pendingForcedSwaps` entry contains the participant ID and the eligible bench slot IDs in team slot order. It is empty unless a faint leaves that participant with multiple living replacements to choose from; a sole replacement is selected automatically.
 
 Each `pendingChargedMoves` entry contains the participant ID and selected move ID. A charged action spends its energy when queued, resolves at the start of the following turn before fast-move damage, and occupies that participant's action slot for that turn. The pending entry is cleared after resolution or if its user faints first.
 
@@ -119,7 +119,7 @@ Battle initialization accepts a build input for each Pokémon. The caller suppli
 }
 ```
 
-Proposed JSON schema for the participant roster and team composition contract:
+Proposed JSON schema for the participants and team composition contract:
 
 ```json
 {
@@ -432,7 +432,7 @@ Instead:
 
 ### 5.1 Participant
 
-A participant represents a controller side within the simulation.
+A participant represents one of the two trainers (sides) in the simulation. A player is the controller or decision backend attached to a participant; trainer and side are synonyms for participant.
 
 It should support:
 
@@ -608,9 +608,9 @@ The TUI must remain a thin presentation concern and must not own battle logic.
 
 ### Phase 2: generic structural expansion
 
-- widen participant roster support
-- generalize action ordering for N participants
-- expand observation model for multi-participant visibility
+- widen team-size support beyond the current baseline
+- generalize action ordering for larger teams while preserving the two-participant model
+- expand the observation model for multi-Pokémon team visibility
 - preserve replayability and deterministic transition semantics
 
 ## 11. Verification Strategy
@@ -690,7 +690,7 @@ For fast moves in queue:
 - **CMP controls charged move ordering**: higher attack stat charged move resolves first; equal attack uses one deterministic RNG draw for a 50/50 winner; if the first move faints its target, the target's queued charged move does not fire
 - **Forced completion of in-progress fast moves**: when opponent uses charged move, any in-progress fast move completes immediately (but only applies damage if attacker survives the charged move)
 - **Temporary implementation deviation**: the current MVP resolves equal-attack charged CMP left-first; replace this with the specified seeded coin flip. Other equal-priority action ordering remains left-to-right.
-- **Forced replacement choice**: candidate slots are emitted in roster order; the trainer chooses among multiple living candidates without consuming a turn, and the sole living candidate is selected automatically
+- **Forced replacement choice**: candidate slots are emitted in team slot order; the trainer chooses among multiple living candidates without consuming a turn, and the sole living candidate is selected automatically
 
 ### 13.8 Timeline events
 
@@ -707,7 +707,7 @@ The following design decisions have been accepted and are now part of the implem
 
 ### 12.1 Canonical runtime mappings
 
-- The engine’s canonical state remains the source of truth for HP, energy, cooldowns, shields, and roster state.
+- The engine’s canonical state remains the source of truth for HP, energy, cooldowns, shields, and team state.
 - pvpoke runtime semantics are treated as compatibility targets for validation, not as a direct object mapping.
 - The battle runtime must preserve the exact timing semantics for energy gain, damage application, charged attacks, and swap ordering.
 
@@ -764,13 +764,13 @@ Each fixture contains:
 - `fixtureVersion`: fixture format version, initially `1`
 - `caseId`: stable, unique scenario name
 - `reference`: upstream repository, exact source commit, Game Master data blob/revision, and generator/normalizer revision
-- `input.battleSetup`: battle ID, RNG seed, and the two ordered participants, including controller type, starting shields, and each Pokémon's ID, build input, fast move, charged moves, and optional `startingHp`/`startingEnergy` overrides. Each participant's `team` is ordered by roster slot; the first entry is the initial active Pokémon.
+- `input.battleSetup`: battle ID, RNG seed, and the two ordered participants, including controller type, starting shields, and each Pokémon's ID, build input, fast move, charged moves, and optional `startingHp`/`startingEnergy` overrides. Each participant's `team` is ordered by team slot; the first entry is the initial active Pokémon.
 - `input.steps`: ordered resolver calls; each step contains the participant action requests and shield decisions supplied for that call. A normal turn step uses the default `stepKind` of `"turn"`, must contain requests for both participants, and advances the fixture turn by one. A no-turn forced-switch continuation uses `stepKind: "forcedSwitch"`; it shares the turn number of the next normal step, contains only `swap` requests for participants with a pending forced replacement, and does not advance the turn. It must immediately follow the step whose resolution created the pending choice. `repeatCount` is only valid on normal turn steps; expansion increments each request/decision turn once per repetition.
 - `expectedResult`: the complete normalized `BattleResult` contract, including outcome, participants and ratings, duration, and ordered timeline. Team results aggregate every team member's HP rather than only the active Pokémon.
 
 Action requests and shield decisions use the engine's existing JSON contracts. The fixture normalizer maps PvPoke output into the `BattleResult` contract without discarding provenance. A fixture comparison is exact for all normalized fields and timeline ordering; any field that cannot be mapped faithfully must be documented as an intentional compatibility delta rather than silently omitted. Failure output identifies the fixture ID and first differing JSON path.
 
-One known timeline normalization delta is the `tap interaction wait` marker PvPoke emits for the actor whose queued charged move resolves on that turn. Rust represents the charged action lock in snapshot state and emits the charged event, but does not emit a separate wait event for that lock. The normalizer omits only this marker when it coincides with that participant's queued charged-move resolution; wait events for incomplete multi-turn fast moves remain in comparisons.
+One known timeline normalization delta is the `tap interaction wait` marker PvPoke emits for the participant whose queued charged move resolves on that turn. Rust represents the charged action lock in snapshot state and emits the charged event, but does not emit a separate wait event for that lock. The normalizer omits only this marker when it coincides with the queued charged-move resolution for that participant's active Pokémon; wait events for incomplete multi-turn fast moves remain in comparisons.
 
 Multi-Pokémon fixtures add the following normalization rules and reference limitations:
 
