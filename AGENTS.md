@@ -89,3 +89,20 @@ When making a change, place it in the file that owns that kind of information:
 - supporting references -> docs/*.md
 
 If a change would fit more than one file, prefer the narrower, more specific document and keep the larger design documents stable.
+
+## Change workflow
+
+Follow this order for every behavioral change:
+
+1. **Specification first.** Update the owning design document before writing tests or code:
+   - rules and architecture -> `SPEC.md`
+   - approved implementation design -> `BLUEPRINT.md`
+   - sequencing and task state -> `PLAN.md`
+2. **Pause for confirmation.** After editing `SPEC.md`, `BLUEPRINT.md`, or `PLAN.md`, stop and present the change for review. Do not write tests or implementation code until the user explicitly confirms. Never bundle a spec/plan edit with code changes in the same step.
+3. **Tests second.** Add or update tests that encode the confirmed specification and demonstrate the missing behavior. Tests are the executable form of the spec.
+4. **Implementation third.** Change the engine until the new tests pass without weakening or deleting existing tests.
+5. **Verify.** Run `just check`; when fixtures or compatibility behavior are involved, also run `just compat` and confirm a byte-identical fixture regeneration.
+
+If implementation reveals a missing or ambiguous rule, stop and return to step 1. Do not invent semantics in code and backfill the specification afterward. When a request leaves a semantic choice open, ask before choosing rather than guessing.
+
+Do not mark a `PLAN.md` task complete until the specification, tests, and implementation all agree.
