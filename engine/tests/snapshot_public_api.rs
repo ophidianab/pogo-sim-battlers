@@ -32,3 +32,26 @@ fn private_snapshot_fields_keep_the_existing_json_contract() {
     let restored: BattleSnapshot = serde_json::from_value(json).unwrap();
     assert_eq!(restored, snapshot);
 }
+
+#[test]
+fn snapshot_round_trips_an_optional_turn_budget() {
+    let snapshot = BattleSnapshot::new("budget-test", 1, Vec::new()).with_max_turns(Some(90));
+
+    assert_eq!(snapshot.max_turns(), Some(90));
+    assert!(!snapshot.budget_exhausted());
+
+    let json = serde_json::to_value(&snapshot).unwrap();
+    assert_eq!(json["maxTurns"], 90);
+    let restored: BattleSnapshot = serde_json::from_value(json).unwrap();
+    assert_eq!(restored, snapshot);
+
+    let unbudgeted = BattleSnapshot::new("budget-test", 1, Vec::new());
+    let json = serde_json::to_value(&unbudgeted).unwrap();
+    assert!(json.get("maxTurns").is_none());
+    assert!(!unbudgeted.budget_exhausted());
+
+    let exhausted = BattleSnapshot::new("budget-test", 1, Vec::new())
+        .with_max_turns(Some(3))
+        .with_turn(3);
+    assert!(exhausted.budget_exhausted());
+}

@@ -222,6 +222,7 @@ fn parse_setup(value: &Value) -> BattleSetup {
     BattleSetup {
         battle_id: value["battleId"].as_str().unwrap().to_owned(),
         rng_seed: value["rngSeed"].as_u64().unwrap(),
+        max_turns: None,
         participants: participants
             .try_into()
             .unwrap_or_else(|participants: Vec<_>| {

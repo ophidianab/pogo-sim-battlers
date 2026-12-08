@@ -9,6 +9,8 @@ pub struct BattleSnapshot {
     pub(crate) turn: u32,
     #[serde(default)]
     pub(crate) rng_state: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) max_turns: Option<u32>,
     pub(crate) participants: Vec<ParticipantState>,
     #[serde(default)]
     pub(crate) pending_charged_moves: Vec<PendingChargedMove>,
@@ -30,6 +32,7 @@ impl BattleSnapshot {
             battle_id: battle_id.into(),
             turn: 0,
             rng_state,
+            max_turns: None,
             participants,
             pending_charged_moves: Vec::new(),
             pending_forced_swaps: Vec::new(),
@@ -40,6 +43,11 @@ impl BattleSnapshot {
 
     pub fn with_turn(mut self, turn: u32) -> Self {
         self.turn = turn;
+        self
+    }
+
+    pub fn with_max_turns(mut self, max_turns: Option<u32>) -> Self {
+        self.max_turns = max_turns;
         self
     }
 
@@ -73,6 +81,15 @@ impl BattleSnapshot {
 
     pub fn rng_state(&self) -> u64 {
         self.rng_state
+    }
+
+    pub fn max_turns(&self) -> Option<u32> {
+        self.max_turns
+    }
+
+    pub fn budget_exhausted(&self) -> bool {
+        self.max_turns
+            .is_some_and(|max_turns| self.turn >= max_turns)
     }
 
     pub fn participants(&self) -> &[ParticipantState] {
@@ -441,6 +458,19 @@ pub struct BattleResult {
     pub total_turns: u32,
     #[serde(rename = "battleDuration")]
     pub battle_duration_ms: u64,
+    #[serde(default)]
+    pub termination: BattleTermination,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BattleTermination {
+    /// The battle was decided by faints, including a simultaneous-KO draw.
+    #[default]
+    Knockout,
+    /// The battle reached the configured turn budget while both teams still had
+    /// living Pokémon. The winner is chosen by unfainted count, then remaining HP.
+    TurnBudgetExceeded,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

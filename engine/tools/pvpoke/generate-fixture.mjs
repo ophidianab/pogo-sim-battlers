@@ -4,7 +4,7 @@ import path from "node:path";
 import vm from "node:vm";
 
 const FIXTURE_VERSION = 1;
-const GENERATOR_REVISION = "pvpoke-node-harness-v5";
+const GENERATOR_REVISION = "pvpoke-node-harness-v6";
 const TURN_DURATION_MS = 500;
 const [fixturePath, outputPath = fixturePath] = process.argv.slice(2);
 
@@ -862,6 +862,7 @@ fixture.expectedResult = {
   timeline,
   totalTurns: turnCount,
   battleDuration: turnCount * TURN_DURATION_MS,
+  termination: "knockout",
 };
 
 const output = `${JSON.stringify(fixture, null, 2)}\n`;

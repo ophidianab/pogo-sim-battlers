@@ -4,10 +4,10 @@ use std::fmt::{Display, Formatter};
 
 use crate::data::{DataCatalog, StatInitializationError};
 use crate::model::{
-    ActionRequest, BattleOutcome, BattleResult, BattleSnapshot, CombatStats, ControllerType,
-    Cooldowns, MoveState, Observation, ParticipantResult, ParticipantState, PlayerAction,
-    PokemonBuildInput, PokemonFlags, PokemonState, ShieldDecisionRequest, Side, StatStages,
-    TimelineEvent,
+    ActionRequest, BattleOutcome, BattleResult, BattleSnapshot, BattleTermination, CombatStats,
+    ControllerType, Cooldowns, MoveState, Observation, ParticipantResult, ParticipantState,
+    PlayerAction, PokemonBuildInput, PokemonFlags, PokemonState, ShieldDecisionRequest, Side,
+    StatStages, TimelineEvent,
 };
 use crate::observations::{ObservationError, build_observation};
 use crate::transition::{
@@ -19,6 +19,7 @@ use crate::transition::{
 pub struct BattleSetup {
     pub battle_id: String,
     pub rng_seed: u64,
+    pub max_turns: Option<u32>,
     pub participants: [ParticipantSetup; 2],
 }
 
@@ -100,6 +101,7 @@ pub enum BattleSetupError {
     EmptyTeam(String),
     EmptyPokemonId(String),
     DuplicatePokemonId(String),
+    InvalidTurnBudget,
     UnknownSpecies(String),
     StatInitialization {
         species_id: String,
@@ -136,6 +138,9 @@ impl Display for BattleSetupError {
             }
             Self::DuplicatePokemonId(pokemon_id) => {
                 write!(formatter, "duplicate Pokemon ID: {pokemon_id}")
+            }
+            Self::InvalidTurnBudget => {
+                formatter.write_str("turn budget must be at least one resolved turn")
             }
             Self::UnknownSpecies(species_id) => {
                 write!(formatter, "unknown Pokemon species: {species_id}")
@@ -206,7 +211,9 @@ pub fn build_battle_result(snapshot: &BattleSnapshot) -> Result<BattleResult, Ba
                 .any(|pokemon| pokemon.current_hp > 0 && !pokemon.flags.fainted)
         })
         .collect();
-    if living.iter().all(|is_living| *is_living) {
+    let budget_exhausted = snapshot.budget_exhausted();
+    let all_living = living.iter().all(|is_living| *is_living);
+    if all_living && (!budget_exhausted || !snapshot.pending_forced_swaps.is_empty()) {
         return Err(BattleResultError::BattleInProgress);
     }
 
@@ -242,6 +249,7 @@ pub fn build_battle_result(snapshot: &BattleSnapshot) -> Result<BattleResult, Ba
         [false, true] => BattleOutcome::Participant1Win,
         [true, false] => BattleOutcome::Participant0Win,
         [false, false] => BattleOutcome::Draw,
+        [true, true] if budget_exhausted => budget_outcome(snapshot, &team_totals),
         _ => return Err(BattleResultError::ParticipantCount),
     };
     let (winner, loser) = match outcome {
@@ -290,7 +298,49 @@ pub fn build_battle_result(snapshot: &BattleSnapshot) -> Result<BattleResult, Ba
         timeline: snapshot.timeline.clone(),
         total_turns: snapshot.turn,
         battle_duration_ms: u64::from(snapshot.turn) * u64::from(TURN_DURATION_MS),
+        termination: if all_living && budget_exhausted {
+            BattleTermination::TurnBudgetExceeded
+        } else {
+            BattleTermination::Knockout
+        },
     })
+}
+
+/// Resolve a turn-budget expiry while both teams still have living Pokémon.
+///
+/// The participant with more unfainted Pokémon wins; when that count is tied,
+/// total remaining team HP is the tiebreaker, and an exact tie is a draw.
+fn budget_outcome(snapshot: &BattleSnapshot, team_totals: &[(u32, u32)]) -> BattleOutcome {
+    let unfainted: Vec<usize> = snapshot
+        .participants
+        .iter()
+        .map(|participant| {
+            participant
+                .team
+                .iter()
+                .filter(|pokemon| pokemon.current_hp > 0 && !pokemon.flags.fainted)
+                .count()
+        })
+        .collect();
+
+    if unfainted[0] != unfainted[1] {
+        return if unfainted[0] > unfainted[1] {
+            BattleOutcome::Participant0Win
+        } else {
+            BattleOutcome::Participant1Win
+        };
+    }
+
+    let remaining_hp: Vec<u32> = team_totals.iter().map(|(_, final_hp)| *final_hp).collect();
+    if remaining_hp[0] != remaining_hp[1] {
+        return if remaining_hp[0] > remaining_hp[1] {
+            BattleOutcome::Participant0Win
+        } else {
+            BattleOutcome::Participant1Win
+        };
+    }
+
+    BattleOutcome::Draw
 }
 
 fn calculate_rating(
@@ -310,6 +360,9 @@ pub fn initialize_battle(
 ) -> Result<BattleSnapshot, BattleSetupError> {
     if setup.battle_id.trim().is_empty() {
         return Err(BattleSetupError::EmptyBattleId);
+    }
+    if setup.max_turns == Some(0) {
+        return Err(BattleSetupError::InvalidTurnBudget);
     }
 
     let mut participant_ids = HashSet::new();
@@ -441,6 +494,7 @@ pub fn initialize_battle(
         battle_id: setup.battle_id.clone(),
         turn: 0,
         rng_state: setup.rng_seed,
+        max_turns: setup.max_turns,
         participants,
         pending_charged_moves: Vec::new(),
         pending_forced_swaps: Vec::new(),
@@ -507,7 +561,10 @@ impl<'catalog> BattleRunner<'catalog> {
     }
 
     pub fn is_finished(&self) -> bool {
-        self.snapshot.participants.len() != 2
+        let budget_finished =
+            self.snapshot.budget_exhausted() && self.snapshot.pending_forced_swaps.is_empty();
+        budget_finished
+            || self.snapshot.participants.len() != 2
             || self.snapshot.participants.iter().any(|participant| {
                 !participant
                     .team
@@ -643,8 +700,9 @@ impl<'catalog> BattleRunner<'catalog> {
 mod tests {
     use crate::data::DataCatalog;
     use crate::model::{
-        ActionRequest, BattleOutcome, ControllerType, IndividualValues, PlayerAction,
-        PokemonBuildInput, ShieldDecision, ShieldDecisionRequest, Side, TimelineEvent, TurnRecord,
+        ActionRequest, BattleOutcome, BattleTermination, ControllerType, IndividualValues,
+        PendingForcedSwap, PlayerAction, PokemonBuildInput, ShieldDecision, ShieldDecisionRequest,
+        Side, TimelineEvent, TurnRecord,
     };
     use crate::replay::{ReplayError, ReplayRecorder};
 
@@ -658,6 +716,7 @@ mod tests {
         BattleSetup {
             battle_id: "setup-test".to_owned(),
             rng_seed: 42,
+            max_turns: None,
             participants: [
                 participant("left", "bulbasaur", "VINE_WHIP", "SEED_BOMB"),
                 participant("right", "squirtle", "BUBBLE", "AQUA_TAIL"),
@@ -1007,5 +1066,261 @@ mod tests {
         assert_eq!(result.outcome, BattleOutcome::Draw);
         assert_eq!(result.winner, None);
         assert_eq!(result.loser, None);
+        assert_eq!(result.termination, BattleTermination::Knockout);
+    }
+
+    #[test]
+    fn runner_stops_at_the_configured_turn_budget() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut setup = setup();
+        setup.max_turns = Some(1);
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+
+        assert_eq!(runner.snapshot().max_turns(), Some(1));
+        assert!(!runner.is_finished());
+
+        let requests = [
+            ActionRequest {
+                participant_id: "left".to_owned(),
+                turn: 0,
+                action: PlayerAction::FastMove {
+                    move_id: "VINE_WHIP".to_owned(),
+                },
+            },
+            ActionRequest {
+                participant_id: "right".to_owned(),
+                turn: 0,
+                action: PlayerAction::FastMove {
+                    move_id: "BUBBLE".to_owned(),
+                },
+            },
+        ];
+        runner.advance_turn(&requests).unwrap();
+
+        assert_eq!(runner.snapshot().turn(), 1);
+        assert!(runner.is_finished());
+        assert!(matches!(
+            runner.advance_turn(&requests),
+            Err(BattleRunnerError::Finished)
+        ));
+
+        let result = runner.result().unwrap();
+        assert_eq!(result.termination, BattleTermination::TurnBudgetExceeded);
+        assert_eq!(result.total_turns, 1);
+    }
+
+    #[test]
+    fn turn_budget_outcome_uses_unfainted_count_then_remaining_hp() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut setup = setup();
+        setup.max_turns = Some(10);
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+
+        let mut bench = runner.snapshot.participants[0].team[0].clone();
+        bench.slot = 1;
+        bench.pokemon_id = "left-bench".to_owned();
+        bench.is_active = false;
+        runner.snapshot.participants[0].team.push(bench);
+        runner.snapshot.turn = 10;
+
+        let result = runner.result().unwrap();
+        assert_eq!(result.outcome, BattleOutcome::Participant0Win);
+        assert_eq!(result.termination, BattleTermination::TurnBudgetExceeded);
+        let json = serde_json::to_value(&result).unwrap();
+        assert_eq!(json["termination"], "turn_budget_exceeded");
+
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+        runner.snapshot.turn = 10;
+        runner.snapshot.participants[0].team[0].current_hp = 40;
+        runner.snapshot.participants[1].team[0].current_hp = 20;
+        let result = runner.result().unwrap();
+        assert_eq!(result.outcome, BattleOutcome::Participant0Win);
+
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+        runner.snapshot.turn = 10;
+        runner.snapshot.participants[0].team[0].current_hp = 20;
+        runner.snapshot.participants[1].team[0].current_hp = 20;
+        let result = runner.result().unwrap();
+        assert_eq!(result.outcome, BattleOutcome::Draw);
+        assert_eq!(result.winner, None);
+    }
+
+    #[test]
+    fn budgeted_battle_replays_to_the_same_budgeted_snapshot() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut setup = setup();
+        setup.max_turns = Some(2);
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+        let mut recorder =
+            ReplayRecorder::new(runner.snapshot().clone(), "embedded-test-v1").unwrap();
+
+        while !runner.is_finished() {
+            let turn = runner.snapshot().turn;
+            let requests = [
+                ActionRequest {
+                    participant_id: "left".to_owned(),
+                    turn,
+                    action: PlayerAction::FastMove {
+                        move_id: "VINE_WHIP".to_owned(),
+                    },
+                },
+                ActionRequest {
+                    participant_id: "right".to_owned(),
+                    turn,
+                    action: PlayerAction::FastMove {
+                        move_id: "BUBBLE".to_owned(),
+                    },
+                },
+            ];
+            runner
+                .advance_turn_with_observer(&requests, &[], &mut recorder)
+                .unwrap();
+        }
+
+        let replay = recorder.finish();
+        let replayed = replay.replay(&catalog, "embedded-test-v1").unwrap();
+        assert_eq!(&replayed, runner.snapshot());
+
+        let result = build_battle_result(&replayed).unwrap();
+        assert_eq!(result.termination, BattleTermination::TurnBudgetExceeded);
+        assert_eq!(result.total_turns, 2);
+    }
+
+    #[test]
+    fn zero_turn_budget_is_rejected_at_setup() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut setup = setup();
+        setup.max_turns = Some(0);
+
+        assert!(matches!(
+            initialize_battle(&setup, &catalog),
+            Err(BattleSetupError::InvalidTurnBudget)
+        ));
+        assert!(matches!(
+            BattleRunner::new(&setup, &catalog),
+            Err(BattleSetupError::InvalidTurnBudget)
+        ));
+    }
+
+    #[test]
+    fn budget_expiry_resolves_pending_forced_swap_before_terminating() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut setup = setup();
+        setup.max_turns = Some(1);
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+
+        let active = runner.snapshot.participants[0].team[0].clone();
+        let mut bench_one = active.clone();
+        bench_one.slot = 1;
+        bench_one.pokemon_id = "left-bench-1".to_owned();
+        bench_one.is_active = false;
+        let mut bench_two = active;
+        bench_two.slot = 2;
+        bench_two.pokemon_id = "left-bench-2".to_owned();
+        bench_two.is_active = false;
+        runner.snapshot.participants[0].team.push(bench_one);
+        runner.snapshot.participants[0].team.push(bench_two);
+        runner.snapshot.participants[0].team[0].current_hp = 0;
+        runner.snapshot.participants[0].team[0].flags.fainted = true;
+        runner.snapshot.participants[0].team[0].is_active = false;
+        runner.snapshot.turn = 1;
+        runner
+            .snapshot
+            .pending_forced_swaps
+            .push(PendingForcedSwap {
+                participant_id: "left".to_owned(),
+                options: vec![1, 2],
+            });
+
+        assert!(
+            !runner.is_finished(),
+            "a pending forced swap must be resolved before the budget can end the battle"
+        );
+        assert!(matches!(
+            runner.result(),
+            Err(BattleResultError::BattleInProgress)
+        ));
+
+        let requests = [ActionRequest {
+            participant_id: "left".to_owned(),
+            turn: 1,
+            action: PlayerAction::Swap { target_slot: 2 },
+        }];
+        runner.advance_turn(&requests).unwrap();
+
+        assert_eq!(runner.snapshot().turn(), 1);
+        assert_eq!(runner.snapshot().participants()[0].active_pokemon_index, 2);
+        assert!(runner.snapshot().pending_forced_swaps().is_empty());
+        assert!(runner.is_finished());
+        assert_eq!(
+            runner.result().unwrap().termination,
+            BattleTermination::TurnBudgetExceeded
+        );
+    }
+
+    #[test]
+    fn queued_charged_move_is_not_executed_at_budget_expiry() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut setup = setup();
+        setup.max_turns = Some(1);
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+        runner.snapshot.participants[0].team[0].energy = 100;
+        let opponent_hp = runner.snapshot.participants[1].team[0].current_hp;
+
+        let requests = [
+            ActionRequest {
+                participant_id: "left".to_owned(),
+                turn: 0,
+                action: PlayerAction::ChargedMove {
+                    move_id: "SEED_BOMB".to_owned(),
+                },
+            },
+            ActionRequest {
+                participant_id: "right".to_owned(),
+                turn: 0,
+                action: PlayerAction::Wait,
+            },
+        ];
+        runner.advance_turn(&requests).unwrap();
+
+        assert_eq!(runner.snapshot().turn(), 1);
+        assert!(runner.is_finished());
+        assert_eq!(
+            runner.snapshot().participants()[1].team[0].current_hp,
+            opponent_hp,
+            "the queued charged move must not resolve once the budget is exhausted"
+        );
+        assert_eq!(runner.snapshot().pending_charged_moves().len(), 1);
+        assert_eq!(
+            runner.snapshot().pending_charged_moves()[0].move_id,
+            "SEED_BOMB"
+        );
+        assert_eq!(
+            runner.result().unwrap().termination,
+            BattleTermination::TurnBudgetExceeded
+        );
+    }
+
+    #[test]
+    fn termination_is_serialized_for_knockout_and_budget_results() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut runner = BattleRunner::new(&setup(), &catalog).unwrap();
+        for pokemon in &mut runner.snapshot.participants[1].team {
+            pokemon.current_hp = 0;
+            pokemon.flags.fainted = true;
+        }
+        let result = runner.result().unwrap();
+        assert_eq!(result.termination, BattleTermination::Knockout);
+        let json = serde_json::to_value(&result).unwrap();
+        assert_eq!(json["termination"], "knockout");
+
+        let mut setup = setup();
+        setup.max_turns = Some(1);
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+        runner.snapshot.turn = 1;
+        let result = runner.result().unwrap();
+        assert_eq!(result.termination, BattleTermination::TurnBudgetExceeded);
+        let json = serde_json::to_value(&result).unwrap();
+        assert_eq!(json["termination"], "turn_budget_exceeded");
     }
 }

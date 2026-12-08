@@ -172,6 +172,7 @@ fn build_setup(plan: &BattlePlan) -> BattleSetup {
     BattleSetup {
         battle_id: "proptest-battle".to_owned(),
         rng_seed: plan.rng_seed,
+        max_turns: None,
         participants: [
             build_participant("left", &ROSTER[..plan.left_team_len], 0, plan),
             build_participant("right", &ROSTER[2..][..plan.right_team_len], 1, plan),

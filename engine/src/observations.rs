@@ -206,6 +206,7 @@ mod tests {
             battle_id: "battle-1".to_owned(),
             turn: 8,
             rng_state: 0,
+            max_turns: None,
             participants: vec![
                 participant("left", Side::Left, 75),
                 participant("right", Side::Right, 50),

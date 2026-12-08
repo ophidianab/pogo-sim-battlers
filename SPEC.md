@@ -184,7 +184,9 @@ These rules ensure the following:
 - **CMP controls charged move ordering**: higher attack stat moves resolve first; if fatal, the opponent's charged move is cancelled
 - **Forced-swap options are deterministic**: the living bench options are recorded in team slot order; the trainer chooses when multiple options remain, while a sole option is selected automatically
 - **Chance-based move effects are deterministic**: the snapshot RNG state advances in a documented order, so fixed initial state and actions produce identical effect outcomes
-- **Voluntary switch cooldown**: a voluntary swap starts a 45-second cooldown; at 500 ms per turn, 90 turns must elapse before another voluntary swap is legal. The swap's own turn advances this timer; forced replacements do not start or reset it.
+- **Voluntary switch cooldown**: a voluntary swap starts a 45-second cooldown; at 500 ms per turn, 90 turns must elapse before another voluntary swap is legal. The swap's own turn advances this timer; forced replacements do not start or reset it. The turn that expires the cooldown emits one `switchAvailable` event for that participant after that turn's faint and replacement events, provided the participant still has at least one living bench Pokémon. A pending forced-swap choice must be resolved before a voluntary swap can be submitted.
+
+**Turn-budget termination**: a battle may be configured with an optional turn budget of at least one resolved turn. When the budget is reached, any pending forced-swap choices are resolved first; the battle then terminates safely if both participants still have living Pokémon. The participant with more unfainted Pokémon wins; equal counts are broken by total remaining team HP, and an exact tie is a draw. A charged move that has not resolved by the budget boundary is not executed. The result records that the battle ended by budget exhaustion.
 
 These rules remain the basis for correctness, even as team size grows from 1 to N.
 
@@ -335,7 +337,11 @@ The implementation should guarantee the following properties:
 - safe termination when turn or time budgets are exceeded
 - logging/export of every state transition for later investigation
 
-### 9.1 Battle output result contract
+### 9.1 Budget termination
+
+A battle may be configured with an optional turn budget of at least one turn. Time budgets are expressed as turns at the fixed 500 ms turn duration. When the budget is reached, the battle terminates safely as specified in §4.3, and the result records that it ended by budget exhaustion rather than by a knockout. The same inputs, budget, and action stream always produce the same outcome.
+
+### 9.2 Battle output result contract
 
 For the initial 1v1 compatibility milestone, the engine must expose a battle result payload whose semantics match the documented pvpoke-runtime output contract.
 
@@ -349,6 +355,7 @@ $$
 $$
 
 - a battle outcome summary sufficient to determine winner/loser and to compare the milestone output against the current pvpoke engine’s recorded battle results
+- a `termination` reason of `knockout` or `turn_budget_exceeded`, always present so a budget decision can be distinguished from a knockout
 
 This contract is the compatibility target for the first milestone: the simulator’s 1v1 result should be substantially similar to the existing pvpoke battle result value, so that the same encounter can be used as a verification baseline.
 

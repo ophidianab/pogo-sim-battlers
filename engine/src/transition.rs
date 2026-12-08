@@ -570,7 +570,28 @@ pub fn resolve_turn_with_shield_decisions(
     }
 
     for participant in &mut next_snapshot.participants {
-        participant.switch_cooldown_turns = participant.switch_cooldown_turns.saturating_sub(1);
+        let previous_cooldown = participant.switch_cooldown_turns;
+        participant.switch_cooldown_turns = previous_cooldown.saturating_sub(1);
+        let active_slot = participant
+            .team
+            .get(participant.active_pokemon_index)
+            .map(|pokemon| pokemon.slot);
+        let has_living_bench = participant.team.iter().any(|pokemon| {
+            Some(pokemon.slot) != active_slot && pokemon.current_hp > 0 && !pokemon.flags.fainted
+        });
+        if previous_cooldown > 0 && participant.switch_cooldown_turns == 0 && has_living_bench {
+            timeline_entries.push(TimelineEvent {
+                kind: TimelineEventKind::SwitchAvailable,
+                participant_id: participant.participant_id.clone(),
+                target_participant_id: None,
+                move_id: None,
+                damage: None,
+                shielded: None,
+                buff_applied: None,
+                duration_ms: None,
+                species: None,
+            });
+        }
         for pokemon in &mut participant.team {
             pokemon.cooldowns.swap_ms = pokemon.cooldowns.swap_ms.saturating_sub(TURN_DURATION_MS);
         }
@@ -886,6 +907,7 @@ mod tests {
             battle_id: "fixed-1v1".to_owned(),
             turn: 4,
             rng_state: 0,
+            max_turns: None,
             participants: vec![
                 participant("left", Side::Left, "bulbasaur"),
                 participant("right", Side::Right, "squirtle"),
@@ -1899,6 +1921,13 @@ mod tests {
             next.timeline[0].events[0].species.as_deref(),
             Some("charmander")
         );
+        assert!(
+            next.timeline[0]
+                .events
+                .iter()
+                .all(|event| event.kind != TimelineEventKind::SwitchAvailable),
+            "the swap turn must not emit switchAvailable; the cooldown is still active"
+        );
         assert_eq!(
             next.timeline[0].events[1].kind,
             TimelineEventKind::TapInteraction
@@ -1941,6 +1970,12 @@ mod tests {
                 .iter()
                 .all(|event| event.kind != TimelineEventKind::Swap)
         );
+        assert!(
+            ready.timeline[0].events.iter().any(|event| {
+                event.kind == TimelineEventKind::SwitchAvailable && event.participant_id == "left"
+            }),
+            "the turn that expires the cooldown must emit switchAvailable"
+        );
 
         let available_request = ActionRequest {
             participant_id: "left".to_owned(),
@@ -1963,6 +1998,227 @@ mod tests {
             available.next_snapshot.participants[0].switch_cooldown_turns,
             89
         );
+    }
+
+    #[test]
+    fn switch_available_is_emitted_once_when_the_cooldown_expires() {
+        let mut state = snapshot();
+        let mut bench = pokemon(1, "charmander");
+        bench.is_active = false;
+        state.participants[0].team.push(bench);
+        state.participants[0].switch_cooldown_turns = 1;
+        let catalog = DataCatalog::embedded().unwrap();
+
+        let wait_turn = |snapshot: &BattleSnapshot| {
+            [
+                ActionRequest {
+                    participant_id: "left".to_owned(),
+                    turn: snapshot.turn,
+                    action: PlayerAction::Wait,
+                },
+                ActionRequest {
+                    participant_id: "right".to_owned(),
+                    turn: snapshot.turn,
+                    action: PlayerAction::Wait,
+                },
+            ]
+        };
+
+        let expired = resolve_turn(&state, &wait_turn(&state), &catalog).unwrap();
+        let switch_available_events: Vec<_> = expired
+            .timeline_entries
+            .iter()
+            .filter(|event| event.kind == TimelineEventKind::SwitchAvailable)
+            .collect();
+        assert_eq!(switch_available_events.len(), 1);
+        assert_eq!(switch_available_events[0].participant_id, "left");
+
+        let next = expired.next_snapshot;
+        let settled = resolve_turn(&next, &wait_turn(&next), &catalog).unwrap();
+        assert!(
+            settled
+                .timeline_entries
+                .iter()
+                .all(|event| event.kind != TimelineEventKind::SwitchAvailable),
+            "an already-expired cooldown must not emit switchAvailable again"
+        );
+    }
+
+    #[test]
+    fn switch_available_requires_a_living_bench_target() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let wait_turn = |snapshot: &BattleSnapshot| {
+            [
+                ActionRequest {
+                    participant_id: "left".to_owned(),
+                    turn: snapshot.turn,
+                    action: PlayerAction::Wait,
+                },
+                ActionRequest {
+                    participant_id: "right".to_owned(),
+                    turn: snapshot.turn,
+                    action: PlayerAction::Wait,
+                },
+            ]
+        };
+
+        let mut no_bench = snapshot();
+        no_bench.participants[0].switch_cooldown_turns = 1;
+        let no_bench_transition = resolve_turn(&no_bench, &wait_turn(&no_bench), &catalog).unwrap();
+        assert_eq!(
+            no_bench_transition.next_snapshot.participants[0].switch_cooldown_turns,
+            0
+        );
+        assert!(
+            no_bench_transition
+                .timeline_entries
+                .iter()
+                .all(|event| event.kind != TimelineEventKind::SwitchAvailable),
+            "an expired cooldown with no bench Pokemon must not emit switchAvailable"
+        );
+
+        let mut fainted_bench = snapshot();
+        let mut bench = pokemon(1, "charmander");
+        bench.is_active = false;
+        bench.current_hp = 0;
+        bench.flags.fainted = true;
+        fainted_bench.participants[0].team.push(bench);
+        fainted_bench.participants[0].switch_cooldown_turns = 1;
+        let fainted_bench_transition =
+            resolve_turn(&fainted_bench, &wait_turn(&fainted_bench), &catalog).unwrap();
+        assert!(
+            fainted_bench_transition
+                .timeline_entries
+                .iter()
+                .all(|event| event.kind != TimelineEventKind::SwitchAvailable),
+            "a fainted bench Pokemon is not a living bench target"
+        );
+    }
+
+    #[test]
+    fn switch_available_follows_faint_and_replacement_events() {
+        let mut state = snapshot();
+        let mut left_bench = pokemon(1, "charmander");
+        left_bench.is_active = false;
+        state.participants[0].team.push(left_bench);
+        state.participants[0].switch_cooldown_turns = 1;
+
+        state.participants[1].team[0].current_hp = 1;
+        let mut right_bench = pokemon(1, "charmeleon");
+        right_bench.is_active = false;
+        state.participants[1].team.push(right_bench);
+
+        let requests = [
+            ActionRequest {
+                participant_id: "left".to_owned(),
+                turn: 4,
+                action: PlayerAction::FastMove {
+                    move_id: "TACKLE".to_owned(),
+                },
+            },
+            ActionRequest {
+                participant_id: "right".to_owned(),
+                turn: 4,
+                action: PlayerAction::Wait,
+            },
+        ];
+        let catalog = DataCatalog::embedded().unwrap();
+        let transition = resolve_turn(&state, &requests, &catalog).unwrap();
+        let events = &transition.timeline_entries;
+
+        let faint = events
+            .iter()
+            .position(|event| {
+                event.kind == TimelineEventKind::Faint && event.participant_id == "right"
+            })
+            .expect("the fainted active must be recorded");
+        let swap = events
+            .iter()
+            .position(|event| {
+                event.kind == TimelineEventKind::Swap && event.participant_id == "right"
+            })
+            .expect("the sole living replacement must be recorded");
+        let available = events
+            .iter()
+            .position(|event| {
+                event.kind == TimelineEventKind::SwitchAvailable && event.participant_id == "left"
+            })
+            .expect("the expired cooldown must be recorded");
+
+        assert!(faint < swap, "faint must precede the replacement swap");
+        assert!(
+            swap < available,
+            "switchAvailable must follow the turn's faint and replacement events"
+        );
+    }
+
+    #[test]
+    fn switch_available_is_emitted_while_a_forced_swap_is_pending() {
+        let mut state = snapshot();
+        state.participants[0].team[0].current_hp = 1;
+        let mut bench_one = pokemon(1, "charmander");
+        bench_one.is_active = false;
+        let mut bench_two = pokemon(2, "squirtle");
+        bench_two.is_active = false;
+        state.participants[0].team.push(bench_one);
+        state.participants[0].team.push(bench_two);
+        state.participants[0].switch_cooldown_turns = 1;
+
+        let requests = [
+            ActionRequest {
+                participant_id: "left".to_owned(),
+                turn: 4,
+                action: PlayerAction::Wait,
+            },
+            ActionRequest {
+                participant_id: "right".to_owned(),
+                turn: 4,
+                action: PlayerAction::FastMove {
+                    move_id: "TACKLE".to_owned(),
+                },
+            },
+        ];
+        let catalog = DataCatalog::embedded().unwrap();
+        let transition = resolve_turn(&state, &requests, &catalog).unwrap();
+        let next = transition.next_snapshot;
+
+        let pending = next
+            .pending_forced_swaps
+            .iter()
+            .find(|pending| pending.participant_id == "left")
+            .expect("two living replacements must create a pending choice");
+        assert_eq!(pending.options, vec![1, 2]);
+
+        let faint = transition
+            .timeline_entries
+            .iter()
+            .position(|event| {
+                event.kind == TimelineEventKind::Faint && event.participant_id == "left"
+            })
+            .expect("the fainted active must be recorded");
+        let available = transition
+            .timeline_entries
+            .iter()
+            .position(|event| {
+                event.kind == TimelineEventKind::SwitchAvailable && event.participant_id == "left"
+            })
+            .expect("a pending forced swap does not suppress switchAvailable");
+        assert!(faint < available);
+
+        // A voluntary swap cannot bypass the pending choice: the resolver
+        // consumes the next swap request as the forced replacement.
+        let continuation = [ActionRequest {
+            participant_id: "left".to_owned(),
+            turn: next.turn,
+            action: PlayerAction::Swap { target_slot: 2 },
+        }];
+        let resolved = resolve_turn(&next, &continuation, &catalog).unwrap();
+        assert_eq!(resolved.next_snapshot.turn, next.turn);
+        assert_eq!(
+            resolved.next_snapshot.participants[0].active_pokemon_index,
+            2
+        );
+        assert!(resolved.next_snapshot.pending_forced_swaps.is_empty());
     }
 
     #[test]

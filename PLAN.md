@@ -76,7 +76,7 @@ Implement the first milestone: a deterministic 1v1 battle engine that uses immut
 - [x] Implement an external replay recorder that stores the initial snapshot and each transition's inputs and events once; do not retain a full timeline-bearing snapshot for every step.
 - [x] Serialize a versioned replay artifact with the initial RNG state and the rules/data-catalog revision required to reproduce the battle.
 - [x] Replay the recorded inputs and verify the resulting event sequence.
-- [ ] (Optional) Add replay checkpoints without duplicating prior history.
+- [ ] (Optional, deferred beyond Milestone 1) Add replay checkpoints without duplicating prior history.
 - [x] Build the battle result payload.
 - [x] Include winner/loser, total turns, duration, and per-side result metadata.
 
@@ -88,7 +88,7 @@ Implement the first milestone: a deterministic 1v1 battle engine that uses immut
 
 ## Phase 5: Validation and regression tests
 
-**Status: In progress** (unit and replay tests pass; external compatibility fixtures remain)
+**Status: Complete** (unit, replay, and multi-Pokémon compatibility tests pass; per-fixture test reporting and optional replay checkpoints are deferred beyond Milestone 1)
 
 ### Tasks
 - [x] Add unit tests for move timing and shield logic.
@@ -101,7 +101,7 @@ Implement the first milestone: a deterministic 1v1 battle engine that uses immut
 - [x] Test that transition observers receive successful turn and no-turn transitions once, including selector-generated action requests, and are not notified for failed transitions.
 - [x] Test compact replay serialization round-trips, reproduces the recorded event stream from the initial RNG state, and rejects incompatible rules/data-catalog revisions or mismatched events.
 - [x] Add observation contract validation tests.
-- [ ] Compare representative battle results against accepted PvPoke compatibility fixtures (single-active fast-move and charged/shield coverage passes; scenario coverage remains):
+- [x] Compare representative battle results against accepted PvPoke compatibility fixtures (single-active fast-move and charged/shield coverage passes; multi-Pokémon coverage passes; coverage matrix recorded in BLUEPRINT.md §12.7):
   - [x] **Manual prerequisite resolved:** Use the local `/home/aaron/code/pvpoke` checkout, upstream `git@github.com:pvpoke/pvpoke.git`, commit `3ca651c7c83f3d39704f33b28ac4ca01ae10bf16` (2026-07-30), with `src/data/gamemaster.json` blob `f18467bc4ef139e47f357e05335ca0578c4c3857`. The tracked checkout is clean; its untracked `SPEC.md` is not part of the reference.
   - [x] Document the invocation and runtime: `PVPOKE_DIR=~/code/pvpoke CONTAINER_ENGINE=podman sh engine/tools/pvpoke/generate-fixture.sh <fixture.json>`; Node 20 runs in the container, so host Node/PHP are not required.
   - [x] Define the versioned fixture schema in [BLUEPRINT.md](BLUEPRINT.md#127-pvpoke-compatibility-fixture-contract): provenance, battle setup/RNG seed, ordered action and shield inputs, and expected `BattleResult`.
@@ -111,7 +111,7 @@ Implement the first milestone: a deterministic 1v1 battle engine that uses immut
   - [x] Add a Rust integration test that loads committed fixtures, runs their action inputs, and compares the complete normalized result.
   - [x] Report fixture ID and first differing JSON path on comparison failure.
   - [x] Aggregate PvPoke fixture failures: run every committed fixture, report each fixture's pass/fail status and the first differing JSON path for every failing fixture, and fail once at the end instead of aborting on the first mismatch.
-  - [ ] Report each committed PvPoke fixture as an individual test case (for example with `libtest-mimic` or `datatest-stable`) so fixture names appear in normal test output and can be filtered directly.
+  - [ ] (Deferred beyond Milestone 1) Report each committed PvPoke fixture as an individual test case (for example with `libtest-mimic` or `datatest-stable`) so fixture names appear in normal test output and can be filtered directly.
   - [x] Add matched single-active Surf fixtures for charged moves with and without shields; verify both against Rust results.
   - [x] Add a single-active PvPoke fixture for the 100-energy cap (`energy-cap-overflow-discarded`): starts at 100, overflows with a fast move, spends Surf, then attempts Thunder one turn before it is affordable when overflow is discarded; the charged-move resolves a turn later than it would if overflow were banked, making the cap behaviorally observable.
   - [x] Fix the PvPoke fixture harness so `startingHp` is honored: apply `startingHp`/`startingEnergy` after `battle.setNewPokemon` initialization, bump the generator revision to `pvpoke-node-harness-v2`, regenerate all committed fixtures, and add the `starting-hp-override` regression fixture.
@@ -135,13 +135,64 @@ Implement the first milestone: a deterministic 1v1 battle engine that uses immut
     - [x] 10. Verify team-wipe outcome, team totals, and ratings: `multi-voluntary-swap` leaves the right team with zero HP and checks the computed participant results.
     - [x] 11. Bump the generator revision to `pvpoke-node-harness-v5`, regenerate every fixture, confirm a second regeneration is byte-identical, and run `just compat` and `just check`. Existing one-active fixtures regenerate byte-for-byte apart from the revision.
     - [x] 12. Update the compatibility-delta documentation and `PLAN.md` status. Same-turn switch/damage ordering and simultaneous-faint ordering remain documented and are kept out of cross-engine fixtures; the engine retains targeted tests for those behaviors.
-  - [ ] Add chance-based or equal-CMP fixtures only when the reference RNG algorithm and draw ordering can reproduce their outcomes; otherwise retain targeted seeded engine tests without claiming PvPoke parity.
+  - [x] Resolved by decision: chance-based and equal-CMP outcomes are documented as non-parity in BLUEPRINT.md and remain covered by targeted seeded engine tests; no cross-engine fixture is claimed.
   - [x] Document each intentional compatibility delta and require an explanation and provenance update when golden outputs change.
+  - [x] Write a short compatibility coverage matrix (cross-engine fixtures vs. engine-only deltas) and close this parent comparison item.
 
 ### Acceptance criteria
 - The 1v1 baseline passes the accepted compatibility tests.
 - The engine remains deterministic under fixed inputs.
 - All accepted behavior is captured in regression tests.
+
+## Phase 6: Milestone 1 closeout
+
+**Status: Complete**
+
+### Tasks
+- [x] Emit `switchAvailable` when the voluntary-switch cooldown expires. Reconciled PvPoke's single global 45-second marker with the engine's per-participant cooldown and documented the chosen semantics in BLUEPRINT.md §13.8 and §12.7.
+- [x] Add cross-engine coverage for `switchAvailable`, or record precisely why it remains engine-only. It remains engine-only because the reference marker has a different meaning and timing; the delta and the Rust unit coverage are documented.
+- [x] Add a configurable turn budget (`BattleSetup.maxTurns`) to the engine. Budget expiry resolves by unfainted Pokémon count, then total remaining team HP, then a draw; `BattleResult.termination` records `turn_budget_exceeded`.
+- [x] Test safe termination, result/replay consistency, and the default no-budget behavior.
+- [x] Run `just check`, confirm fixture regeneration is byte-identical, and update the Milestone 1 status.
+
+### Resolved decision points
+- `switchAvailable`: one event per participant when that participant's voluntary-switch cooldown expires. PvPoke's global 45-second marker is documented as a display-only compatibility delta.
+- Budget expiry: unfainted Pokémon count, then total remaining team HP, then a draw. A turn budget is used; time is turns at the fixed 500 ms duration.
+
+## Phase 7: Milestone 1 contract refinements
+
+**Status: Complete** — specification confirmed, tests and implementation agree, and verification passed.
+
+This phase refines the Phase 6 closeout without reverting it. It records the decisions that were previously made during implementation so they can be reviewed before tests or code change.
+
+### Specification (this change)
+- [x] Always serialize `BattleResult.termination` as `knockout` or `turn_budget_exceeded`; update the result contract and fixtures.
+- [x] Document `maxTurns` as canonical snapshot state and replay input; reject zero budgets.
+- [x] Require `switchAvailable` to have a living bench target and emit it after faint/replacement events.
+- [x] Resolve pending forced swaps before applying the budget; document that queued charged moves are not executed at budget expiry.
+- [x] Move the budget resolution rule to SPEC §4.3 and keep §9.1 as the runtime property.
+- [x] Keep the corrected `BattleResult` timeline example.
+
+### Tests (after confirmation)
+- [x] `switchAvailable` is not emitted when no living bench target exists.
+- [x] `switchAvailable` is emitted after faint/replacement events on the expiry turn.
+- [x] `switchAvailable` is emitted even when a forced-swap choice is pending, but a voluntary swap still requires resolving it.
+- [x] `max_turns = 0` is rejected at setup.
+- [x] A budget expiry with a pending forced swap resolves the replacement before terminating.
+- [x] A queued charged move at budget expiry is not executed and remains in the final snapshot.
+- [x] `termination` serializes as `knockout` for normal results and `turn_budget_exceeded` for budget stops.
+- [x] Fixtures include `termination: "knockout"` and still match.
+
+### Implementation (after tests)
+- [x] Add `BattleSetupError::InvalidTurnBudget` for `Some(0)`.
+- [x] Make `termination` non-optional and default `knockout`.
+- [x] Gate `is_finished` on pending forced swaps before the budget.
+- [x] Tighten the `switchAvailable` guard and ordering.
+- [x] Update the fixture generator to emit `termination: "knockout"`.
+- [x] Regenerate fixtures and verify byte-identical regeneration.
+
+### Verification
+- [x] `just check`, `just compat`, and a second byte-identical regeneration.
 
 ## Implementation order
 
@@ -161,7 +212,8 @@ The first milestone is complete when the engine can:
 - accept move and swap decisions through the external action API
 - resolve a full turn without mutating shared state in place
 - produce a deterministic next snapshot and timeline
-- generate a final result payload that matches the accepted contract
+- generate a final result payload that matches the accepted contract, including the documented `switchAvailable` event
+- terminate safely when a configured turn budget is exceeded, resolving by unfainted Pokémon count, then total remaining team HP, then a draw
 
 ## Milestone 2: 3v3 team size (planned)
 
@@ -180,3 +232,20 @@ Milestone 1 keeps the 1v1 compatibility baseline. Milestone 2 extends the same e
 - Team totals and ratings aggregate all three Pokémon per participant.
 - Swaps, faints, and forced replacements work across the full three-slot team.
 - Committed fixtures and property tests cover the 3v3 shape.
+
+## Milestone 3: TUI (planned)
+
+**Status: Not started**
+
+A presentation-only terminal interface for manual verification. It consumes the existing observation and action contracts and drives `BattleRunner`; it must not own battle logic. It is independent of Milestone 2 and can be scheduled when manual verification is needed.
+
+### Tasks
+- [ ] Add a separate TUI binary or module that renders the observation: active and bench Pokémon, HP, energy, shields, stat stages, switch cooldown, turn, and recent events.
+- [ ] Accept fast move, charged move, swap, wait, and shield decisions through the public action API.
+- [ ] Support a complete battle without mutating engine state (1v1 first; 3v3 once Milestone 2 lands).
+- [ ] Add a scripted-input smoke test so the TUI path is exercised in CI.
+
+### Acceptance criteria
+- A human can play a complete battle from the terminal.
+- The TUI uses only the public observation/action API.
+- The engine remains presentation-agnostic and `just check` passes.

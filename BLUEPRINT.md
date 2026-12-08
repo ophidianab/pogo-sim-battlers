@@ -86,6 +86,7 @@ Initial JSON-style shape for the snapshot root:
   "battleId": "string",
   "turn": 0,
   "rngState": 0,
+  "maxTurns": null,
   "participants": [],
   "pendingChargedMoves": [],
   "pendingForcedSwaps": [],
@@ -95,6 +96,10 @@ Initial JSON-style shape for the snapshot root:
 ```
 
 The `participants` array will contain ordered participant entries with per-side team and active-slot information, and the implementation will later map this contract into Rust structs.
+
+`maxTurns` is the optional turn budget. When present it must be at least one; `null` means the battle has no budget. It is part of the canonical snapshot so replay and result construction can reproduce a budget termination. Serialized snapshots may omit the field when it is `null`.
+
+The budget is part of the public snapshot read API: `BattleSnapshot::max_turns()` returns the configured budget and `budget_exhausted()` reports whether the turn count has reached it. The runner sets it once from `BattleSetup.maxTurns` through `with_max_turns`; no other component may change it mid-battle.
 
 `rngState` is the persisted 64-bit SplitMix64 state used for probabilistic battle effects. A new battle may set it to its chosen seed; omitted values default to zero. It advances once for each effect roll whose probability is strictly between zero and one; guaranteed and impossible effects consume no draw.
 
@@ -378,13 +383,13 @@ Proposed JSON schema for the battle result payload contract:
       "timestamp": 0,
       "events": [
         {
-          "type": "tap interaction",
+          "kind": "tap_interaction",
           "participantId": "string",
           "moveId": "string",
           "damage": 5
         },
         {
-          "type": "charged <type>",
+          "kind": "charged",
           "participantId": "string",
           "moveId": "string",
           "damage": 35,
@@ -392,24 +397,25 @@ Proposed JSON schema for the battle result payload contract:
           "buffApplied": true
         },
         {
-          "type": "switchAvailable",
+          "kind": "switch_available",
           "participantId": "string"
         },
         {
-          "type": "faint",
+          "kind": "faint",
           "participantId": "string",
           "species": "string"
         },
         {
-          "type": "tap interaction wait",
+          "kind": "tap_interaction_wait",
           "participantId": "string",
-          "duration": 500
+          "durationMs": 500
         }
       ]
     }
   ],
   "totalTurns": 15,
-  "battleDuration": 7500
+  "battleDuration": 7500,
+  "termination": "knockout"
 }
 ```
 
@@ -564,7 +570,7 @@ The battle runner owns the current snapshot and transition orchestration; it doe
 
 The observer notification occurs only after the transition succeeds and must not mutate either snapshot. When actions are collected through an internal selector, the notification includes the actual requests produced by that selector, not only requests supplied directly by a caller.
 
-A replay recorder is an external observer and owns retention and serialization. A versioned replay artifact contains the initial snapshot, including its `rngState`, and an ordered record of each transition's action requests, shield decisions, and emitted events. Each event is stored once in the replay history; the artifact does not store a full resulting snapshot for every transition. Replaying starts from the initial snapshot, supplies the recorded requests and decisions to the resolver in order, and verifies the generated events against the recorded events.
+A replay recorder is an external observer and owns retention and serialization. A versioned replay artifact contains the initial snapshot, including its `rngState` and optional `maxTurns`, and an ordered record of each transition's action requests, shield decisions, and emitted events. Each event is stored once in the replay history; the artifact does not store a full resulting snapshot for every transition. Replaying starts from the initial snapshot, supplies the recorded requests and decisions to the resolver in order, and verifies the generated events against the recorded events. The budget is a live-play termination condition and a result-construction input; it does not add a replay transition.
 
 Replay artifacts identify the rules and battle-data catalog revision used to produce them. Replay requires a compatible revision. Optional checkpoints may be added for seeking or faster verification, but must not duplicate the prior event history; a checkpoint stores state plus a position in the single event stream.
 
@@ -575,6 +581,7 @@ For the 1v1 milestone, the engine must return a battle result payload with:
 - ordered timeline of events
 - per-side rating
 - winner/loser summary
+- a `termination` reason, always present: `knockout` for a battle decided by faints (including a simultaneous-KO draw), or `turn_budget_exceeded` for a budget stop
 - enough state to compare against the documented pvpoke output behavior
 
 The rating calculation should follow the documented formula:
@@ -582,6 +589,8 @@ The rating calculation should follow the documented formula:
 $$
 \text{rating} = \left\lfloor 500 \cdot \frac{\text{opponent HP damage}}{\text{opponent max HP}} + 500 \cdot \frac{\text{self remaining HP}}{\text{self max HP}} \right\rfloor
 $$
+
+When `BattleSetup.maxTurns` is `Some`, it must be at least one and the battle stops after that many resolved turns. Any pending forced-swap choice is resolved before the budget is applied. If both teams still have living Pokémon at that point, the outcome is resolved by unfainted Pokémon count, then total remaining team HP, then a draw; a queued charged move that has not resolved is not executed. `termination` is `turn_budget_exceeded` for that case and `knockout` otherwise, including a simultaneous-KO draw. With `maxTurns: None` the engine has no budget and relies on team state to finish, matching the existing compatibility baseline.
 
 ## 9. TUI Component
 
@@ -680,8 +689,11 @@ For fast moves in queue:
 3. Reset fast move cooldowns for completed moves
 4. Detect any faints from queued damage
 5. Process forced swaps: auto-select the sole living bench Pokémon; when multiple living bench Pokémon remain, persist their slots as a pending choice for that trainer
-6. Record timeline events for all actions and damage
-7. Finalize snapshot for next turn
+6. Advance each participant's voluntary-switch cooldown by one turn; after the faint and replacement events, emit one `switchAvailable` event for a participant whose cooldown reaches zero and that still has a living bench Pokémon
+7. Record timeline events for all actions and damage
+8. Finalize snapshot for next turn
+
+The runner applies the turn budget after the transition and after any pending forced-swap continuation, so a budget-terminated snapshot has no pending replacement choice.
 
 ### 13.7 Key determinism rules
 
@@ -691,15 +703,19 @@ For fast moves in queue:
 - **Forced completion of in-progress fast moves**: when opponent uses charged move, any in-progress fast move completes immediately (but only applies damage if attacker survives the charged move)
 - **Temporary implementation deviation**: the current MVP resolves equal-attack charged CMP left-first; replace this with the specified seeded coin flip. Other equal-priority action ordering remains left-to-right.
 - **Forced replacement choice**: candidate slots are emitted in team slot order; the trainer chooses among multiple living candidates without consuming a turn, and the sole living candidate is selected automatically
+- **Switch cooldown expiry is observable**: a voluntary swap starts a 90-turn cooldown, and the turn that decrements it to zero emits exactly one `switchAvailable` event for that participant after the faint and replacement events, provided a living bench Pokémon exists. Forced replacements neither start nor reset the cooldown.
+- **Turn-budget termination is deterministic**: `maxTurns` must be at least one. When the budget is reached, any pending forced-swap choice is resolved first; if both teams still have living Pokémon, the winner is chosen by unfainted Pokémon count, then total remaining team HP, then a draw. An unresolved queued charged move is not executed. The result records `turn_budget_exceeded`.
 
 ### 13.8 Timeline events
 
 The following event types are recorded during turn resolution:
 - `tap interaction`: fast move starts or completes
 - `charged <type>`: charged move is used (includes damage and shield status)
-- `switchAvailable`: swap is available to the player (after charged move completes)
+- `switchAvailable`: a participant's voluntary-switch cooldown has expired and the participant has a living bench target
 - `faint`: Pokémon faints
 - `tap interaction wait`: fast move is still in-progress, waiting for completion
+
+`switchAvailable` is per participant and is emitted after that turn's faint and replacement events when the cooldown reaches zero and a living bench target exists. A pending forced-swap choice still must be resolved before a voluntary swap can be submitted. It is not a battle-wide 45-second display marker; PvPoke's single global marker is documented as a compatibility delta in §12.7. In the serialized result, the event `kind` values are `tap_interaction`, `charged`, `switch_available`, `faint`, and `tap_interaction_wait`; swaps use `swap`.
 
 ## 12. Accepted Design Resolutions
 
@@ -730,6 +746,7 @@ The following design decisions have been accepted and are now part of the implem
 - Swaps resolve before damage.
 - Quick swaps consume a turn.
 - A voluntary swap starts a 45-second switch cooldown (90 turns at 500 ms per turn); the swap's own turn counts toward the cooldown.
+- The turn that decrements the voluntary-switch cooldown to zero emits one `switchAvailable` event for that participant after that turn's faint and replacement events, provided the participant has at least one living bench Pokémon. A pending forced-swap choice must be resolved before a voluntary swap can be submitted.
 - Forced swaps after a faint do not consume a turn.
 - Forced swaps do not start or reset the voluntary switch cooldown.
 - If multiple living bench Pokémon remain after a faint, the trainer chooses the replacement; if exactly one remains, select it automatically.
@@ -766,7 +783,7 @@ Each fixture contains:
 - `reference`: upstream repository, exact source commit, Game Master data blob/revision, and generator/normalizer revision
 - `input.battleSetup`: battle ID, RNG seed, and the two ordered participants, including controller type, starting shields, and each Pokémon's ID, build input, fast move, charged moves, and optional `startingHp`/`startingEnergy` overrides. Each participant's `team` is ordered by team slot; the first entry is the initial active Pokémon.
 - `input.steps`: ordered resolver calls; each step contains the participant action requests and shield decisions supplied for that call. A normal turn step uses the default `stepKind` of `"turn"`, must contain requests for both participants, and advances the fixture turn by one. A no-turn forced-switch continuation uses `stepKind: "forcedSwitch"`; it shares the turn number of the next normal step, contains only `swap` requests for participants with a pending forced replacement, and does not advance the turn. It must immediately follow the step whose resolution created the pending choice. `repeatCount` is only valid on normal turn steps; expansion increments each request/decision turn once per repetition.
-- `expectedResult`: the complete normalized `BattleResult` contract, including outcome, participants and ratings, duration, and ordered timeline. Team results aggregate every team member's HP rather than only the active Pokémon.
+- `expectedResult`: the complete normalized `BattleResult` contract, including outcome, `termination` (`knockout` for the current fixtures), participants and ratings, duration, and ordered timeline. Team results aggregate every team member's HP rather than only the active Pokémon. The generator emits `termination: "knockout"` for every cross-engine fixture because none of them uses a turn budget.
 
 Action requests and shield decisions use the engine's existing JSON contracts. The fixture normalizer maps PvPoke output into the `BattleResult` contract without discarding provenance. A fixture comparison is exact for all normalized fields and timeline ordering; any field that cannot be mapped faithfully must be documented as an intentional compatibility delta rather than silently omitted. Failure output identifies the fixture ID and first differing JSON path.
 
@@ -779,7 +796,7 @@ Multi-Pokémon fixtures add the following normalization rules and reference limi
 - PvPoke shields are stored on the active Pokémon in simulation, while the engine tracks shields per participant. Before a team member is installed, the harness synchronizes every bench member's starting shields to the participant's current remaining shields so shields do not reset on a switch.
 - PvPoke's sandbox switch lookup only recognizes a team-index action when the outgoing Pokémon's charged-move array is longer than that index. The harness pads the charged-move array with a harmless unused move when a fixture uses a team larger than the natural two-move array; the padding never appears in a scripted action or expected result.
 - PvPoke resolves a switch and the opponent's fast move in the same turn using references captured before the switch, so incoming damage can target the outgoing Pokémon. The engine intentionally resolves swaps before damage. Fixtures therefore use same-turn voluntary swaps only when both participants switch or the opponent waits; the engine's swap-before-damage rule remains covered by targeted Rust tests.
-- A fixture must not cross PvPoke's 45-second `switchAvailable` marker until the engine emits that event; current multi-Pokémon fixtures are shorter than the marker.
+- PvPoke emits a single battle-wide `switchAvailable` display marker at 45 seconds of matchup time, independent of its switch timer. The engine instead emits one `switchAvailable` per participant when that participant's voluntary-switch cooldown (90 turns, started by a voluntary swap) reaches zero. Because the events differ in both meaning and timing, cross-engine fixtures do not cross PvPoke's 45-second marker; the engine event is covered by Rust unit tests.
 - Expected ratings for a multi-Pokémon team are derived from summed team HP with the same formula the engine uses. PvPoke's own battle-rating helper only considers the two active Pokémon, so it is not used as the oracle for team totals.
 - PvPoke applies charged-move damage during the request step, while the engine resolves the queued move at the start of the following turn. The harness accounts for that offset when a charged move finishes the battle: the fixture must include the following normal step, and the charged event and faint are normalized onto that resolution turn.
 - Simultaneous knockouts are not used in cross-engine fixtures. PvPoke emits the faint events in participant order, while the engine emits them in damage-resolution order, so the final event ordering can differ even when the outcome and HP totals agree. Simultaneous KO behavior remains covered by engine tests.
@@ -788,6 +805,29 @@ Multi-Pokémon fixtures add the following normalization rules and reference limi
 Each committed fixture is self-contained with respect to battle inputs and expected output. It does not embed the PvPoke source or Game Master file; the provenance identifies the pinned external oracle. Normal Rust tests consume committed goldens offline. Regeneration requires the pinned PvPoke checkout and matching Game Master revision, and must be an explicit command so expected output changes can be reviewed.
 
 The initial fixture set starts with a deterministic neutral fast-move battle, then adds shielded and unshielded charged moves, 100-energy cap overflow, type effectiveness, deterministic charged effects, multi-turn fast moves, swaps, and faint/replacement behavior. Chance-based or equal-CMP fixtures are included only if the reference RNG algorithm and draw ordering reproduce the same outcomes; otherwise those behaviors remain covered by seeded engine tests without asserting cross-engine RNG parity.
+
+#### Compatibility coverage matrix
+
+| Behavior | Cross-engine coverage | Engine-only coverage or documented delta |
+| --- | --- | --- |
+| Neutral fast moves | `neutral-tackle-pidgey-rattata` | — |
+| Unshielded charged move | `charged-surf-unshielded` | — |
+| Shielded charged move | `charged-surf-shielded` | — |
+| 100-energy cap and discarded overflow | `energy-cap-overflow-discarded` | — |
+| Starting HP override | `starting-hp-override` | — |
+| Type effectiveness | `fast-type-effectiveness-water-gun-charmander` | — |
+| Guaranteed charged effect | `charged-icy-wind-guaranteed-debuff` | — |
+| Voluntary swap | `multi-voluntary-swap` | — |
+| Sole forced replacement | `multi-faint-sole-replacement` | — |
+| Multi-bench forced choice | `multi-forced-switch-choice` | — |
+| Team totals, ratings, and team-wipe outcome | `multi-voluntary-swap` | — |
+| Same-turn voluntary swap plus incoming damage | Not used (swap-before-damage ordering differs) | Targeted Rust tests |
+| Simultaneous-KO event ordering | Not used (faint ordering differs) | Targeted Rust tests |
+| Charged-move KO with a living bench replacement | Not used (reference damage offset) | Targeted Rust tests |
+| Chance-based effects and equal-CMP ordering | Not used (unseeded reference RNG) | Seeded Rust tests; non-parity documented above |
+| `switchAvailable` timing | Not used (PvPoke global 45 s marker vs. per-participant cooldown) | Rust unit tests |
+| Turn-budget termination | No reference equivalent | Rust unit and replay tests |
+| Random player decisions | No reference equivalent (scripted actions only) | Not applicable |
 
 ### RNG, chance-based effects, and equal-CMP ordering
 
