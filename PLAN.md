@@ -103,7 +103,7 @@ Implement the first milestone: a deterministic 1v1 battle engine that uses immut
 - [x] Add observation contract validation tests.
 - [x] Compare representative battle results against accepted PvPoke compatibility fixtures (single-active fast-move and charged/shield coverage passes; multi-Pokémon coverage passes; coverage matrix recorded in BLUEPRINT.md §12.7):
   - [x] **Manual prerequisite resolved:** Use the local `/home/aaron/code/pvpoke` checkout, upstream `git@github.com:pvpoke/pvpoke.git`, commit `3ca651c7c83f3d39704f33b28ac4ca01ae10bf16` (2026-07-30), with `src/data/gamemaster.json` blob `f18467bc4ef139e47f357e05335ca0578c4c3857`. The tracked checkout is clean; its untracked `SPEC.md` is not part of the reference.
-  - [x] Document the invocation and runtime: `PVPOKE_DIR=~/code/pvpoke CONTAINER_ENGINE=podman sh engine/tools/pvpoke/generate-fixture.sh <fixture.json>`; Node 20 runs in the container, so host Node/PHP are not required.
+  - [x] Document the invocation and runtime: `PVPOKE_DIR=~/code/pvpoke CONTAINER_ENGINE=podman sh engine/tools/pvpoke/generate-fixture.sh <fixture.json>`; Node 26 runs in the container, so host Node/PHP are not required.
   - [x] Define the versioned fixture schema in [BLUEPRINT.md](BLUEPRINT.md#127-pvpoke-compatibility-fixture-contract): provenance, battle setup/RNG seed, ordered action and shield inputs, and expected `BattleResult`.
   - [x] Build the Node VM harness for fixtures with one active Pokémon per side; it loads the pinned PvPoke scripts and Game Master data and emits normalized expected JSON.
   - [x] Add an explicit container-based fixture-regeneration command; committed golden JSON keeps ordinary Rust tests offline and deterministic.

@@ -45,7 +45,7 @@ just fixture engine/tests/fixtures/pvpoke/<fixture>.json
 ```
 
 The script requires the pinned checkout at `~/code/pvpoke` (override with
-`PVPOKE_DIR`) and uses the Node 20 container through `podman` by default
+`PVPOKE_DIR`) and uses the Node 26 container through `podman` by default
 (override with `CONTAINER_ENGINE`). It refuses to run when PvPoke `src/` has
 local changes, because fixtures must record provenance from a clean,
 reproducible reference commit.

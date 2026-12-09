@@ -9,7 +9,7 @@ fi
 repo_root=$(git rev-parse --show-toplevel)
 pvpoke_root=${PVPOKE_DIR:-"$HOME/code/pvpoke"}
 container_engine=${CONTAINER_ENGINE:-}
-node_image=${NODE_IMAGE:-docker.io/library/node:20-alpine}
+node_image=${NODE_IMAGE:-docker.io/library/node:26-alpine}
 
 if [ -z "$container_engine" ]; then
     if command -v podman >/dev/null 2>&1; then

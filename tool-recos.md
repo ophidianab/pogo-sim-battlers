@@ -38,7 +38,7 @@ The crate is now roughly 7.3k lines across 10 `src/` files and 3 integration tes
 | `just` | 1.59.0 | One command surface for the feedback loop. |
 | `gh` | 2.106.1, authenticated as `ophidianab` | CI/PR inspection works. |
 | CI | `.github/workflows/ci.yml`; last green run `48211683226` (51s) predates the `1.100` bump | Local `just check` passes on `1.100`; push to validate CI. |
-| CI action versions | `checkout@v7`, `cache@v6`, `upload-artifact@v7` | Current majors; no Node.js 20 deprecation warning. |
+| CI action versions | `checkout@v7`, `cache@v6`, `upload-artifact@v7` | Current major versions. |
 | `proptest` | 1.12.0; 2 properties; tracked regression seed | Local default 64 cases; CI uses 512. |
 | `python3` | 3.14.10 | Byte-compiles the fixture and reference maintenance tools. |
 | Repo size | 7,300 lines across 10 `src/` files and 3 integration test files | Still cheap to read; a code graph is not justified. |
@@ -95,7 +95,7 @@ Observed timings on this 4-core host, warm build:
 Two environment details are worth remembering:
 
 - **`rust-toolchain.toml` is advisory on this machine.** The distro packages are used directly, so the file documents intent and gives CI a version to install. If you later switch to rustup, the pin takes effect automatically.
-- **Use `podman`, not `docker`, for fixtures.** The Docker CLI exists but its daemon is unreachable; podman runs rootless and already has the Node 20 image cached.
+- **Use `podman`, not `docker`, for fixtures.** The Docker CLI exists but its daemon is unreachable; podman runs rootless and has the Node 26 image cached.
 
 The CI workflow enforces the same Rust commands with `--locked` and `cargo +1.100`, and runs the Python byte-compile step separately. The latest green run before this toolchain bump was `48211683226`:
 
@@ -104,7 +104,7 @@ gh run view 48211683226
 ✓ test in 51s
 ```
 
-Local `just check` passes on `1.100`, but the new pin has not run in CI yet. The action majors are current, so the Node.js 20 deprecation annotation should no longer appear.
+Local `just check` passes on `1.100`, but the new pin has not run in CI yet.
 
 ---
 
