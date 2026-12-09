@@ -18,8 +18,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust 1.99
-        run: rustup toolchain install 1.99 --profile minimal --component clippy --component rustfmt
+      - name: Install Rust 1.100
+        run: rustup toolchain install 1.100 --profile minimal --component clippy --component rustfmt
 
       # Proptest pulls in a sizeable dev-dependency tree, so cache the build.
       - name: Cache cargo
@@ -34,10 +34,15 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Check formatting
-        run: cargo +1.99 fmt --all -- --check
+        run: cargo +1.100 fmt --all -- --check
 
       - name: Lint
-        run: cargo +1.99 clippy --all-targets --locked -- -D warnings
+        run: cargo +1.100 clippy --all-targets --locked -- -D warnings
+
+      # Catch syntax errors in the Python maintenance tools; python3 ships on
+      # ubuntu-latest. Paths are relative to the engine/ working directory.
+      - name: Byte-compile Python tools
+        run: python3 -m py_compile tools/pvpoke/*.py
 
       # --all-targets includes tests/properties.rs, so the proptest cases run here.
       # CI samples 512 cases per property; the local default is 64 (see justfile).
@@ -45,7 +50,7 @@ jobs:
         id: test
         env:
           PROPTEST_CASES: "512"
-        run: cargo +1.99 test --all-targets --locked
+        run: cargo +1.100 test --all-targets --locked
 
       # A passing run must not leave newly discovered proptest seeds uncommitted.
       - name: Check for uncommitted proptest regressions

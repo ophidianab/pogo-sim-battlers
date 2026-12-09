@@ -12,7 +12,7 @@ repository root through `just`, or pass `--manifest-path engine/Cargo.toml`.
 
 ```sh
 just doctor      # check local tools and fixture prerequisites (read-only)
-just check       # fmt-check + clippy -D warnings + Python byte-compile + all tests
+just check       # fmt-check + clippy -D warnings + all tests (Rust-only)
 just test        # cargo test --all-targets (64 property cases)
 just props       # property tests only (64 cases)
 just props-thorough  # 1024 property cases, for rule changes
@@ -32,7 +32,9 @@ round-trip, snapshot JSON round-trip, per-turn state invariants, and the
 finished-battle result contract. Add new rules invariants there rather than as
 one-off example tests.
 
-A change is not complete until `just check` passes.
+A change is not complete until `just check` passes. Rust changes use that loop;
+changes to `engine/tools/pvpoke/update-reference.py` also need `just lint-python`
+(CI enforces the byte-compile check).
 
 ## PvPoke fixtures
 

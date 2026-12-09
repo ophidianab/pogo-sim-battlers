@@ -1,6 +1,6 @@
 # Tooling recommendations for pogo-sim-battlers
 
-*Advisory snapshot: 2026-11-19, based on the repository at commit `904d6ec` and the host environment described below. This supersedes the 2026-11-11 snapshot (commit `0366645`); see [What changed since the last snapshot](#what-changed-since-the-last-snapshot). This is an advisory reference, not a canonical design document; it does not change the ownership rules in `AGENTS.md`. Tool capabilities and versions can change, so re-check the links in [Appendix A](#appendix-a-tool-reference) before relying on them.*
+*Advisory snapshot: 2026-12-08, based on the repository at commit `b2a0057` and the host environment described below. This supersedes the 2026-11-19 snapshot (commit `904d6ec`); see [What changed since the last snapshot](#what-changed-since-the-last-snapshot). This is an advisory reference, not a canonical design document; it does not change the ownership rules in `AGENTS.md`. Tool capabilities and versions can change, so re-check the links in [Appendix A](#appendix-a-tool-reference) before relying on them.*
 
 ## Context
 
@@ -8,40 +8,42 @@ This document is about tools that make an agent (and a human) more effective in 
 
 ### What changed since the last snapshot
 
-The 2026-11-11 assessment opened with a blocker: the host had `rustc` but no `cargo`, so the crate could not be built or tested. That is resolved, and most of that snapshot's recommendations are now implemented.
+The host moved from Fedora Rust `1.99.1` to `1.100.0`, and the repository now has `just doctor` to verify the toolchain, repository files, and PvPoke fixture prerequisites in one read-only pass. The fixture set also grew from three to twelve committed goldens, and CI now uses the current action majors.
 
-| Recommendation | Status on 2026-11-19 |
+| Recommendation | Status on 2026-12-08 |
 | --- | --- |
-| Host Rust toolchain | **Done.** `cargo`, `clippy`, `rustfmt`, and `rust-analyzer` are installed from Fedora `1.99.1` packages. `rustup` is still absent. |
-| `rust-toolchain.toml` | **Done.** Pins `1.99` for rustup users and CI; the local distro `cargo` ignores it. |
+| Host Rust toolchain | **Done.** `cargo`, `clippy`, `rustfmt`, and `rust-analyzer` are installed from Fedora `1.100.0` packages. `rustup` is still absent. |
+| `rust-toolchain.toml` | **Done.** Pins `1.100` for rustup users and CI; the local distro `cargo` ignores it. |
+| `just doctor` | **Done.** Reports required tools, optional tools, repository files, and fixture provenance. |
 | `opencode.jsonc` | **Done.** LSP, formatter, and the `pvpoke` reference are enabled and loaded. |
-| `justfile` | **Done.** `check`, `test`, `props`, `props-thorough`, `compat`, `lint`, `fmt`, `fmt-check`, and `fixture` exist. |
+| `justfile` | **Done.** Includes `doctor`, the Rust feedback loop, a separate `lint-python` recipe, fixture regeneration, and reference updates. |
 | `.opencode/skills/engine-dev/SKILL.md` | **Done.** Documents the command surface and engine invariants. |
-| GitHub Actions CI | **Done and green.** The first run, `44462867971`, passed in about 50 seconds. |
+| GitHub Actions CI | **Done.** Current action majors; the Rust pin moves to `1.100` with this snapshot. |
 | `proptest` | **Adopted.** Two properties plus tracked regression seeds; 64 local cases, 512 in CI. |
 | `cargo-nextest`, `cargo-mutants`, coverage | Still not installed. |
 | Beads, CodeGraph, a hook framework | Still deferred. |
 
-The crate also grew from roughly 5.5k to 6.3k lines (5.4k in `engine/src`), and property testing added a dev-dependency tree. That shifts the remaining recommendations from environment setup toward **test throughput**, **rule-quality checks**, and **CI maintenance**.
+The crate is now roughly 7.3k lines across 10 `src/` files and 3 integration test files. Property testing remains the dominant cost in `just check`.
 
 ### Environment snapshot
 
 | Check | Result | Implication |
 | --- | --- | --- |
-| `rustc` | 1.99.1 (Fedora 1.99.1-2.fc44) | Matches the CI pin. |
-| `cargo` | 1.99.1 (Fedora) | The crate builds and tests from the host. |
-| `clippy` | 0.1.99 | The lint gate works locally. |
-| `rustfmt` | 1.10.0 | Formatting and `formatter: true` work. |
-| `rust-analyzer` | 1.99.1 | LSP diagnostics are available. |
+| `rustc` | 1.100.0 (Fedora 1.100.0-1.fc44) | Matches the CI pin. |
+| `cargo` | 1.100.0 (Fedora) | The crate builds and tests from the host. |
+| `clippy` | 0.1.100 | The lint gate works locally. |
+| `rustfmt` | 1.11.0 | Formatting and `formatter: true` work. |
+| `rust-analyzer` | 1.100.0 | LSP diagnostics are available. |
 | `rustup` | not found | Distro toolchain; `rust-toolchain.toml` is advisory locally and enforced in CI. |
 | `just` | 1.59.0 | One command surface for the feedback loop. |
-| `gh` | 2.103.3, authenticated as `ophidianab` | CI/PR inspection works. |
-| CI | `.github/workflows/ci.yml`; first run green in ~50s | A second validation signal now exists. |
-| CI action versions | `checkout@v4`, `cache@v4`, `upload-artifact@v4` | GitHub reports a Node.js 20 deprecation warning; current majors are v7, v6, and v7. |
+| `gh` | 2.106.1, authenticated as `ophidianab` | CI/PR inspection works. |
+| CI | `.github/workflows/ci.yml`; latest green run `48211683226` in 51s | A second validation signal now exists. |
+| CI action versions | `checkout@v7`, `cache@v6`, `upload-artifact@v7` | Current majors; no Node.js 20 deprecation warning. |
 | `proptest` | 1.12.0; 2 properties; tracked regression seed | Local default 64 cases; CI uses 512. |
-| Repo size | 6,310 lines across 10 `src/` files and 3 integration test files | Still cheap to read; a code graph is not justified. |
-| Fixtures | 3 committed PvPoke golden fixtures | The custom compatibility harness is unchanged. |
-| `podman` / `docker` | podman 5.8.9 rootless works; Docker 29.9.2 CLI present but daemon unavailable | Fixture regeneration uses podman. |
+| `python3` | 3.14.10 | Byte-compiles the fixture and reference maintenance tools. |
+| Repo size | 7,300 lines across 10 `src/` files and 3 integration test files | Still cheap to read; a code graph is not justified. |
+| Fixtures | 12 committed PvPoke golden fixtures | The custom compatibility harness is unchanged. |
+| `podman` / `docker` | podman 5.8.9 rootless works; Docker 29.10.1 CLI present but daemon unavailable | Fixture regeneration uses podman. |
 | Host `node` | not installed | Not required; the fixture script uses a Node container. |
 | `jq` | 1.8.1 | JSON fixture inspection works. |
 | `cargo-nextest`, `cargo-mutants`, `cargo-llvm-cov` | not installed | Optional next additions. |
@@ -55,15 +57,15 @@ The crate also grew from roughly 5.5k to 6.3k lines (5.4k in `engine/src`), and 
 
 | Area | Recommendation |
 | --- | --- |
-| Rust toolchain | Resolved. Distro `1.99.1` locally; CI pins `1.99` through rustup. |
+| Rust toolchain | Resolved. Distro `1.100.0` locally; CI pins `1.100` through rustup. |
 | LSP | Keep enabled. It provides diagnostics, not navigation; clippy and tests remain the gate. |
 | Test throughput | `cargo-nextest` is the best remaining install **if** the suite grows; `just check` is about 6 seconds warm today. |
 | Rule quality | Run `cargo-mutants` occasionally against `transition.rs` and `damage.rs`. Do not put it in CI yet. |
 | Coverage | Use `cargo-llvm-cov` ad hoc to find untested branches, not as a required gate. |
 | Beads | Conditional yes, still subject to the `PLAN.md` ownership split. |
-| CodeGraph | Defer. One crate at ~6k lines is still grep-sized. |
+| CodeGraph | Defer. One crate at ~7k lines is still grep-sized. |
 | Hooks | Defer the `pre-commit` framework. Add two small `.githooks` scripts only if pushes start failing. |
-| CI hygiene | Bump action majors to clear the Node 20 deprecation warning. |
+| CI hygiene | Done. Action majors are current (`checkout@v7`, `cache@v6`, `upload-artifact@v7`). |
 | Best next additions | `cargo-nextest` (when needed), `cargo-mutants`, `cargo-llvm-cov`, and optional `.githooks`. |
 
 ---
@@ -85,7 +87,7 @@ Observed timings on this 4-core host, warm build:
 
 | Command | Time | Notes |
 | --- | --- | --- |
-| `just check` | ~6 s | 51 unit + 2 property + 1 compatibility + 2 snapshot tests; 64 property cases. |
+| `just check` | ~6 s | 67 unit + 2 property + 1 compatibility + 3 snapshot tests; 64 property cases. |
 | `just props` | ~4 s | The property tests dominate the suite. |
 | `cargo test --all-targets` | ~20 s | No `PROPTEST_CASES` set, so proptest uses its default 256 cases. |
 | `cargo test --test properties` with `PROPTEST_CASES=1024` | tens of seconds | Reserved for rule changes via `just props-thorough`. |
@@ -95,14 +97,14 @@ Two environment details are worth remembering:
 - **`rust-toolchain.toml` is advisory on this machine.** The distro packages are used directly, so the file documents intent and gives CI a version to install. If you later switch to rustup, the pin takes effect automatically.
 - **Use `podman`, not `docker`, for fixtures.** The Docker CLI exists but its daemon is unreachable; podman runs rootless and already has the Node 20 image cached.
 
-The CI workflow enforces the same commands with `--locked` and `cargo +1.99`. It currently passes:
+The CI workflow enforces the same commands with `--locked` and `cargo +1.100`. The latest green run before this toolchain bump was `48211683226`:
 
 ```text
-gh run view 44462867971
-✓ test in 50s
+gh run view 48211683226
+✓ test in 51s
 ```
 
-The only maintenance finding from that run is the Node.js 20 deprecation annotation on the pinned action majors (see section 5).
+The action majors are current, so the Node.js 20 deprecation annotation no longer appears.
 
 ---
 
@@ -156,7 +158,7 @@ If you adopt it:
 
 ## 4. CodeGraph: not yet
 
-CodeGraph indexes the repository into a local SQLite graph and exposes it through one MCP tool. At 6,310 lines and one crate, the whole engine still fits comfortably in context, so a graph payload is more expensive than reading the relevant files.
+CodeGraph indexes the repository into a local SQLite graph and exposes it through one MCP tool. At 7,300 lines and one crate, the whole engine still fits comfortably in context, so a graph payload is more expensive than reading the relevant files.
 
 The call graph that matters is still short: `battle → transition → damage → data`, plus `replay` and `observations`. Grep and read handle it.
 
@@ -173,9 +175,8 @@ Revisit when you add a CLI/UI/WASM layer, a second crate, the multi-Pokémon PvP
 | Tool | Why |
 | --- | --- |
 | `cargo-nextest` | The property tests now dominate suite time (~4 s of a ~6 s `just check`). Nextest gives per-test timing and better isolation, which helps when a single property starts dominating. Install when the warm suite passes roughly 30 seconds. |
-| `cargo-mutants` | The highest-value **correctness** addition. `transition.rs` is 2,066 lines with 51 unit tests and 2 properties; mutation testing shows whether those tests actually constrain the rules. `.gitignore` already ignores `mutants.out`. |
+| `cargo-mutants` | The highest-value **correctness** addition. `transition.rs` is 2,385 lines with 24 unit tests; the crate has 2 properties. Mutation testing shows whether those tests actually constrain the rules. `.gitignore` already ignores `mutants.out`. |
 | `cargo-llvm-cov` | Coverage is the cheapest way to find untested rule branches before writing more fixtures. Use it to prioritize Phase 5 work, not as a CI gate. |
-| CI action major bumps | `actions/checkout@v4`, `actions/cache@v4`, and `actions/upload-artifact@v4` trigger the Node.js 20 deprecation warning. Current majors are v7, v6, and v7 respectively; bump them in one small change. |
 | Lightweight `.githooks` (optional) | If you want earlier feedback, use checked-in scripts, not a framework: `pre-commit` runs `just fmt-check && just lint`; `pre-push` runs `just check`. |
 
 ### P2 and low priority
@@ -227,12 +228,11 @@ Items 1–5 from the previous snapshot are now committed:
 
 The remaining tooling work, in order:
 
-1. **Bump the CI action majors** to clear the Node.js 20 deprecation warning: `checkout@v7`, `cache@v6`, `upload-artifact@v7`. This is a one-file change and the only active maintenance item.
-2. **Run `cargo-mutants` once** against `transition.rs` (and `damage.rs` if time allows). Fix or explicitly accept surviving mutants; do not add it to CI yet.
-3. **Add `cargo-llvm-cov`** as an ad hoc coverage check to prioritize the remaining Phase 5 fixtures.
-4. **Install `cargo-nextest` only when the suite grows.** Add `just nextest` at that point; today the 6-second warm loop does not justify a second runner.
-5. **Optional:** add `.githooks/pre-commit` (`just fmt-check && just lint`) and `.githooks/pre-push` (`just check`), plus a `just install-hooks` recipe that sets `core.hooksPath`.
-6. **Product work, not tooling:** the remaining Phase 5 compatibility fixtures (type effectiveness and deterministic charged effects) still matter more than any tool in this document.
+1. **Run `cargo-mutants` once** against `transition.rs` (and `damage.rs` if time allows). Fix or explicitly accept surviving mutants; do not add it to CI yet.
+2. **Add `cargo-llvm-cov`** as an ad hoc coverage check to prioritize the remaining Phase 5 fixtures.
+3. **Install `cargo-nextest` only when the suite grows.** Add `just nextest` at that point; today the 6-second warm loop does not justify a second runner.
+4. **Optional:** add `.githooks/pre-commit` (`just fmt-check && just lint`) and `.githooks/pre-push` (`just check`), plus a `just install-hooks` recipe that sets `core.hooksPath`.
+5. **Product work, not tooling:** the remaining Phase 5 compatibility fixtures (type effectiveness and deterministic charged effects) still matter more than any tool in this document.
 
 Deliberately skipped: Beads, CodeGraph, `pre-commit`/`prek`/`lefthook`, `bacon`, `watchexec`, and heavy MCP servers. They add process or context without enough benefit at the current size.
 
@@ -240,7 +240,7 @@ Deliberately skipped: Beads, CodeGraph, `pre-commit`/`prek`/`lefthook`, `bacon`,
 
 ## Appendix A: Tool reference
 
-Sections 1–2 explain the config files; [Appendix B](#appendix-b-current-file-contents) has the committed versions. This appendix lists the named tools and services. Links and major versions are current as of 2026-11-19.
+Sections 1–2 explain the config files; [Appendix B](#appendix-b-current-file-contents) has the committed versions. This appendix lists the named tools and services. Links and major versions are current as of 2026-12-08.
 
 ### Rust core
 
@@ -310,7 +310,7 @@ These mirror what is committed. Adjust versions and paths if the environment cha
 
 ```toml
 [toolchain]
-channel = "1.99"
+channel = "1.100"
 components = ["clippy", "rustfmt", "rust-analyzer"]
 profile = "minimal"
 ```
@@ -340,6 +340,11 @@ cargo := "cd engine && cargo"
 default:
     @just --list
 
+# Pass --strict to treat warnings (including missing optional tools) as failures.
+# Check the local toolchain, repository files, and fixture prerequisites.
+doctor *args:
+    sh engine/tools/doctor.sh {{args}}
+
 # Run all unit, compatibility, snapshot, and property tests.
 # Property cases default to 64 locally; raise PROPTEST_CASES for a longer run.
 test:
@@ -361,6 +366,10 @@ compat:
 lint:
     {{cargo}} clippy --all-targets -- -D warnings
 
+# Byte-compile the Python maintenance tools to catch syntax errors.
+lint-python:
+    python3 -m py_compile engine/tools/pvpoke/*.py
+
 # Format the crate in place.
 fmt:
     {{cargo}} fmt --all
@@ -369,7 +378,8 @@ fmt:
 fmt-check:
     {{cargo}} fmt --all -- --check
 
-# The full local feedback loop.
+# The full local feedback loop (Rust-only).
+# Python tooling is checked by `just lint-python` and in CI.
 check: fmt-check lint test
 
 # Regenerate one committed PvPoke fixture from the pinned local checkout.
@@ -377,6 +387,11 @@ fixture file:
     PVPOKE_DIR="${PVPOKE_DIR:-$HOME/code/pvpoke}" \
     CONTAINER_ENGINE="${CONTAINER_ENGINE:-podman}" \
     sh engine/tools/pvpoke/generate-fixture.sh {{quote(file)}}
+
+# Update the pinned PvPoke reference, provenance, embedded data, and fixtures.
+# Requires python3. Pass --dry-run to preview, or --ref <git-ref> to move the checkout first.
+update-pvpoke *args:
+    python3 engine/tools/pvpoke/update-reference.py {{args}}
 ```
 
 ### `.github/workflows/ci.yml`
@@ -400,14 +415,14 @@ jobs:
         working-directory: engine
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install Rust 1.99
-        run: rustup toolchain install 1.99 --profile minimal --component clippy --component rustfmt
+      - name: Install Rust 1.100
+        run: rustup toolchain install 1.100 --profile minimal --component clippy --component rustfmt
 
       # Proptest pulls in a sizeable dev-dependency tree, so cache the build.
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -418,10 +433,15 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Check formatting
-        run: cargo +1.99 fmt --all -- --check
+        run: cargo +1.100 fmt --all -- --check
 
       - name: Lint
-        run: cargo +1.99 clippy --all-targets --locked -- -D warnings
+        run: cargo +1.100 clippy --all-targets --locked -- -D warnings
+
+      # Catch syntax errors in the Python maintenance tools; python3 ships on
+      # ubuntu-latest. Paths are relative to the engine/ working directory.
+      - name: Byte-compile Python tools
+        run: python3 -m py_compile tools/pvpoke/*.py
 
       # --all-targets includes tests/properties.rs, so the proptest cases run here.
       # CI samples 512 cases per property; the local default is 64 (see justfile).
@@ -429,7 +449,7 @@ jobs:
         id: test
         env:
           PROPTEST_CASES: "512"
-        run: cargo +1.99 test --all-targets --locked
+        run: cargo +1.100 test --all-targets --locked
 
       # A passing run must not leave newly discovered proptest seeds uncommitted.
       - name: Check for uncommitted proptest regressions
@@ -438,7 +458,7 @@ jobs:
       # If a property test fails, preserve the seed it wrote for the next fix.
       - name: Upload proptest regressions
         if: failure() && steps.test.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: proptest-regressions
           path: engine/tests/properties.proptest-regressions

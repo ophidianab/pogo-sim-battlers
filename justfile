@@ -42,8 +42,9 @@ fmt:
 fmt-check:
     {{cargo}} fmt --all -- --check
 
-# The full local feedback loop.
-check: fmt-check lint lint-python test
+# The full local feedback loop (Rust-only).
+# Python tooling is checked by `just lint-python` and in CI.
+check: fmt-check lint test
 
 # Regenerate one committed PvPoke fixture from the pinned local checkout.
 fixture file:
