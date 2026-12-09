@@ -1,6 +1,6 @@
 # Tooling recommendations for pogo-sim-battlers
 
-*Advisory snapshot: 2026-12-08, based on the repository at commit `b2a0057` and the host environment described below. This supersedes the 2026-11-19 snapshot (commit `904d6ec`); see [What changed since the last snapshot](#what-changed-since-the-last-snapshot). This is an advisory reference, not a canonical design document; it does not change the ownership rules in `AGENTS.md`. Tool capabilities and versions can change, so re-check the links in [Appendix A](#appendix-a-tool-reference) before relying on them.*
+*Advisory snapshot: 2026-12-08, based on the repository at commit `aca90de` and the host environment described below. This supersedes the 2026-11-19 snapshot (commit `904d6ec`); see [What changed since the last snapshot](#what-changed-since-the-last-snapshot). This is an advisory reference, not a canonical design document; it does not change the ownership rules in `AGENTS.md`. Tool capabilities and versions can change, so re-check the links in [Appendix A](#appendix-a-tool-reference) before relying on them.*
 
 ## Context
 
@@ -18,7 +18,7 @@ The host moved from Fedora Rust `1.99.1` to `1.100.0`, and the repository now ha
 | `opencode.jsonc` | **Done.** LSP, formatter, and the `pvpoke` reference are enabled and loaded. |
 | `justfile` | **Done.** Includes `doctor`, the Rust feedback loop, a separate `lint-python` recipe, fixture regeneration, and reference updates. |
 | `.opencode/skills/engine-dev/SKILL.md` | **Done.** Documents the command surface and engine invariants. |
-| GitHub Actions CI | **Done.** Current action majors; the Rust pin moves to `1.100` with this snapshot. |
+| GitHub Actions CI | **Ready.** Current action majors and the Rust `1.100` pin are in place; the next push is the first CI run on the new pin. |
 | `proptest` | **Adopted.** Two properties plus tracked regression seeds; 64 local cases, 512 in CI. |
 | `cargo-nextest`, `cargo-mutants`, coverage | Still not installed. |
 | Beads, CodeGraph, a hook framework | Still deferred. |
@@ -37,7 +37,7 @@ The crate is now roughly 7.3k lines across 10 `src/` files and 3 integration tes
 | `rustup` | not found | Distro toolchain; `rust-toolchain.toml` is advisory locally and enforced in CI. |
 | `just` | 1.59.0 | One command surface for the feedback loop. |
 | `gh` | 2.106.1, authenticated as `ophidianab` | CI/PR inspection works. |
-| CI | `.github/workflows/ci.yml`; latest green run `48211683226` in 51s | A second validation signal now exists. |
+| CI | `.github/workflows/ci.yml`; last green run `48211683226` (51s) predates the `1.100` bump | Local `just check` passes on `1.100`; push to validate CI. |
 | CI action versions | `checkout@v7`, `cache@v6`, `upload-artifact@v7` | Current majors; no Node.js 20 deprecation warning. |
 | `proptest` | 1.12.0; 2 properties; tracked regression seed | Local default 64 cases; CI uses 512. |
 | `python3` | 3.14.10 | Byte-compiles the fixture and reference maintenance tools. |
@@ -97,14 +97,14 @@ Two environment details are worth remembering:
 - **`rust-toolchain.toml` is advisory on this machine.** The distro packages are used directly, so the file documents intent and gives CI a version to install. If you later switch to rustup, the pin takes effect automatically.
 - **Use `podman`, not `docker`, for fixtures.** The Docker CLI exists but its daemon is unreachable; podman runs rootless and already has the Node 20 image cached.
 
-The CI workflow enforces the same commands with `--locked` and `cargo +1.100`. The latest green run before this toolchain bump was `48211683226`:
+The CI workflow enforces the same Rust commands with `--locked` and `cargo +1.100`, and runs the Python byte-compile step separately. The latest green run before this toolchain bump was `48211683226`:
 
 ```text
 gh run view 48211683226
 ✓ test in 51s
 ```
 
-The action majors are current, so the Node.js 20 deprecation annotation no longer appears.
+Local `just check` passes on `1.100`, but the new pin has not run in CI yet. The action majors are current, so the Node.js 20 deprecation annotation should no longer appear.
 
 ---
 
@@ -143,7 +143,7 @@ Caveats still worth keeping in mind:
 
 Beads (`bd`) remains a Dolt-powered, dependency-aware issue tracker for agents. Nothing about the last week changes the core objection: `PLAN.md` is already the task tracker, and Beads would be a second source of truth unless you explicitly split ownership.
 
-The repo is larger than last time but still small in task-tracking terms: one crate, three integration test files, and a single in-progress phase. Property-test failures are handled by tracked regression seeds, not by a backlog.
+The repo is larger than last time but still small in task-tracking terms: one crate, three integration test files, Milestone 2 complete, and Milestone 3 planned but not started. Property-test failures are handled by tracked regression seeds, not by a backlog.
 
 If you adopt it:
 
@@ -162,7 +162,7 @@ CodeGraph indexes the repository into a local SQLite graph and exposes it throug
 
 The call graph that matters is still short: `battle → transition → damage → data`, plus `replay` and `observations`. Grep and read handle it.
 
-Revisit when you add a CLI/UI/WASM layer, a second crate, the multi-Pokémon PvPoke adapter, or when subagents repeatedly re-discover the same structure. If you get there, Serena is still the better first try for a Rust-only repo because it is LSP-backed and offers symbol search and references without a separate index.
+Revisit when you add a CLI/UI/WASM layer, a second crate, or when subagents repeatedly re-discover the same structure. The multi-Pokémon PvPoke adapter is already implemented without changing this verdict. If you get there, Serena is still the better first try for a Rust-only repo because it is LSP-backed and offers symbol search and references without a separate index.
 
 **Verdict:** unchanged. Defer.
 
@@ -176,8 +176,8 @@ Revisit when you add a CLI/UI/WASM layer, a second crate, the multi-Pokémon PvP
 | --- | --- |
 | `cargo-nextest` | The property tests now dominate suite time (~4 s of a ~6 s `just check`). Nextest gives per-test timing and better isolation, which helps when a single property starts dominating. Install when the warm suite passes roughly 30 seconds. |
 | `cargo-mutants` | The highest-value **correctness** addition. `transition.rs` is 2,385 lines with 24 unit tests; the crate has 2 properties. Mutation testing shows whether those tests actually constrain the rules. `.gitignore` already ignores `mutants.out`. |
-| `cargo-llvm-cov` | Coverage is the cheapest way to find untested rule branches before writing more fixtures. Use it to prioritize Phase 5 work, not as a CI gate. |
-| Lightweight `.githooks` (optional) | If you want earlier feedback, use checked-in scripts, not a framework: `pre-commit` runs `just fmt-check && just lint`; `pre-push` runs `just check`. |
+| `cargo-llvm-cov` | Coverage is the cheapest way to find untested rule branches before future engine work. Use it ad hoc, not as a CI gate. |
+| Lightweight `.githooks` (optional) | If you want earlier feedback, use checked-in scripts, not a framework: `pre-commit` runs `just fmt-check && just lint && just lint-python`; `pre-push` runs `just check && just lint-python`. |
 
 ### P2 and low priority
 
@@ -229,10 +229,10 @@ Items 1–5 from the previous snapshot are now committed:
 The remaining tooling work, in order:
 
 1. **Run `cargo-mutants` once** against `transition.rs` (and `damage.rs` if time allows). Fix or explicitly accept surviving mutants; do not add it to CI yet.
-2. **Add `cargo-llvm-cov`** as an ad hoc coverage check to prioritize the remaining Phase 5 fixtures.
+2. **Add `cargo-llvm-cov`** as an ad hoc coverage check to find untested rule branches before future engine work.
 3. **Install `cargo-nextest` only when the suite grows.** Add `just nextest` at that point; today the 6-second warm loop does not justify a second runner.
-4. **Optional:** add `.githooks/pre-commit` (`just fmt-check && just lint`) and `.githooks/pre-push` (`just check`), plus a `just install-hooks` recipe that sets `core.hooksPath`.
-5. **Product work, not tooling:** the remaining Phase 5 compatibility fixtures (type effectiveness and deterministic charged effects) still matter more than any tool in this document.
+4. **Optional:** add `.githooks/pre-commit` (`just fmt-check && just lint && just lint-python`) and `.githooks/pre-push` (`just check && just lint-python`), plus a `just install-hooks` recipe that sets `core.hooksPath`.
+5. **Product work, not tooling:** Milestone 3 (the presentation-only TUI) is the remaining planned milestone. The type-effectiveness and deterministic-charged-effect fixtures listed here previously are already committed.
 
 Deliberately skipped: Beads, CodeGraph, `pre-commit`/`prek`/`lefthook`, `bacon`, `watchexec`, and heavy MCP servers. They add process or context without enough benefit at the current size.
 
@@ -269,7 +269,7 @@ Sections 1–2 explain the config files; [Appendix B](#appendix-b-current-file-c
 - **just** — Command runner with a simple `justfile` syntax. *Why here:* owns the test/lint/format/fixture commands and the local property-case defaults. [GitHub](https://github.com/casey/just) · [Website](https://just.systems/)
 - **GNU Make** — Classic build and automation tool. *Why here:* zero-install alternative, no longer needed now that `just` is present. [Savannah](https://savannah.gnu.org/projects/make) · [Website](https://www.gnu.org/software/make/)
 - **gh** — GitHub's official CLI for issues, pull requests, releases, and Actions. *Why here:* inspect CI runs and PR status; already installed and authenticated. [GitHub](https://github.com/cli/cli) · [Website](https://cli.github.com/)
-- **GitHub Actions** — GitHub's CI/CD service. *Why here:* runs fmt, clippy, 512-case proptest, and the regression-seed guard on every push. [Product](https://github.com/features/actions) · [Docs](https://docs.github.com/actions)
+- **GitHub Actions** — GitHub's CI/CD service. *Why here:* runs fmt, clippy, Python byte-compile, 512-case proptest, and the regression-seed guard on every push. [Product](https://github.com/features/actions) · [Docs](https://docs.github.com/actions)
 - **pre-commit** — Framework for managing and running Git hooks from a YAML config. *Why here:* deferred; `just` and CI already cover the checks. [GitHub](https://github.com/pre-commit/pre-commit) · [Website](https://pre-commit.com/)
 - **prek** — Fast Rust-native alternative to `pre-commit`, compatible with its config. *Why here:* the least disruptive framework option if hooks become necessary. [GitHub](https://github.com/j178/prek)
 - **lefthook** — Standalone, fast Git hook manager with parallel execution. *Why here:* another lightweight hook option; still more machinery than two shell scripts. [GitHub](https://github.com/evilmartians/lefthook) · [Website](https://lefthook.dev/)
