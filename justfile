@@ -4,6 +4,11 @@ cargo := "cd engine && cargo"
 default:
     @just --list
 
+# Pass --strict to treat warnings (including missing optional tools) as failures.
+# Check the local toolchain, repository files, and fixture prerequisites.
+doctor *args:
+    sh engine/tools/doctor.sh {{args}}
+
 # Run all unit, compatibility, snapshot, and property tests.
 # Property cases default to 64 locally; raise PROPTEST_CASES for a longer run.
 test:
@@ -25,6 +30,10 @@ compat:
 lint:
     {{cargo}} clippy --all-targets -- -D warnings
 
+# Byte-compile the Python maintenance tools to catch syntax errors.
+lint-python:
+    python3 -m py_compile engine/tools/pvpoke/*.py
+
 # Format the crate in place.
 fmt:
     {{cargo}} fmt --all
@@ -34,7 +43,7 @@ fmt-check:
     {{cargo}} fmt --all -- --check
 
 # The full local feedback loop.
-check: fmt-check lint test
+check: fmt-check lint lint-python test
 
 # Regenerate one committed PvPoke fixture from the pinned local checkout.
 fixture file:

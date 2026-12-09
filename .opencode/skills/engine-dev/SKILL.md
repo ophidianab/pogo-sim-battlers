@@ -11,12 +11,14 @@ repository root through `just`, or pass `--manifest-path engine/Cargo.toml`.
 ## Feedback loop
 
 ```sh
-just check       # fmt-check + clippy -D warnings + all tests
+just doctor      # check local tools and fixture prerequisites (read-only)
+just check       # fmt-check + clippy -D warnings + Python byte-compile + all tests
 just test        # cargo test --all-targets (64 property cases)
 just props       # property tests only (64 cases)
 just props-thorough  # 1024 property cases, for rule changes
 just compat      # only the PvPoke compatibility fixtures
 just lint        # cargo clippy --all-targets -- -D warnings
+just lint-python # byte-compile the Python maintenance tools
 just fmt         # cargo fmt --all
 just fmt-check   # cargo fmt --all -- --check
 ```
