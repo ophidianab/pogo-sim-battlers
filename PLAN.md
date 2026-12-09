@@ -215,23 +215,49 @@ The first milestone is complete when the engine can:
 - generate a final result payload that matches the accepted contract, including the documented `switchAvailable` event
 - terminate safely when a configured turn budget is exceeded, resolving by unfainted Pokémon count, then total remaining team HP, then a draw
 
-## Milestone 2: 3v3 team size (planned)
+## Milestone 2: 3v3 team size
 
-**Status: Not started**
+**Status: Complete**
 
-Milestone 1 keeps the 1v1 compatibility baseline. Milestone 2 extends the same engine and contracts to the standard 3v3 team shape: exactly two participants, each with three Pokémon (one active plus two bench). It does not add additional participants. Multi-Pokémon team support is already implemented; this milestone closes the standard 3v3 shape with fixtures and validation.
+Milestone 1 keeps the 1v1 compatibility baseline. Milestone 2 validates the standard 3v3 shape: exactly two participants, each with three Pokémon (one active plus two bench). It does not add participants. Multi-Pokémon team support, team totals, and bench observations are already implemented; this milestone closes the standard 3v3 shape with contracts, fixtures, and validation. The engine remains generic N.
 
-### Tasks
-- [ ] Add a 3v3 compatibility fixture covering all three team slots, voluntary swaps, faints, and forced replacements.
-- [ ] Validate observation, forced-switch options, team totals, and ratings for three-Pokémon teams.
-- [ ] Document any remaining PvPoke normalization deltas specific to 3v3.
-- [ ] Confirm replay and determinism at 3v3.
+### Decisions
+- Keep the engine team size generic N. 3v3 is a validation target, not a maximum; asymmetric compositions remain valid.
+- Team order is fixed at setup and slot 0 is the initial active. No team preview or lead-selection step.
+- Validate symmetric 3v3 only. Asymmetric shapes stay covered by the existing multi-Pokémon fixtures.
+- Use two focused goldens: `team-3v3-voluntary-swap` (voluntary swaps through slots 1 and 2, team totals/ratings, team-wipe outcome) and `team-3v3-forced-replacements` (a faint with two living bench creates a forced choice, followed by a sole replacement).
+- No observation-version bump. The schema already exposes both bench entries and `benchCount` 2.
+
+### Specification (this change)
+- [x] Document the 3v3 scope, fixed team order, and generic-N rule in SPEC.md §3.4.
+- [x] Document 3v3 observation expectations in BLUEPRINT.md §6.1.
+- [x] Document 3v3 harness padding and cross-engine limits in BLUEPRINT.md §12.7.
+- [x] Extend the Phase 2 execution plan in BLUEPRINT.md §10.
+
+### Tests (after confirmation)
+- [x] A 3v3 observation lists both bench entries in slot order and reports opponent `benchCount` 2.
+- [x] A 3v3 faint with two living bench produces forced-switch options `[1, 2]` (or the surviving pair) in team slot order.
+- [x] A sole living replacement is selected automatically after the second faint.
+- [x] Team totals and ratings aggregate all three Pokémon on each side.
+- [x] A 3v3 team wipe produces the correct outcome and `termination: knockout`.
+- [x] A 3v3 battle replays deterministically from the initial snapshot and recorded inputs.
+- [x] Each committed `team-3v3-*` fixture matches the engine `BattleResult`.
+- [ ] Optional: a 3v3 turn-budget stop uses unfainted count, then total team HP.
+
+### Implementation (after tests)
+- [x] Add the 3v3 fixture inputs and generate goldens with the pinned PvPoke reference.
+- [x] Extend the harness only if 3v3 reveals a gap; bump `generatorRevision` if the harness changes.
+- [x] Add targeted observation, result, and replay tests.
+- [x] Add the committed fixtures to the BLUEPRINT.md compatibility coverage matrix.
+
+### Verification
+- [x] `just check`, `just compat`, and a byte-identical second regeneration.
 
 ### Acceptance criteria
-- A 3v3 battle runs end-to-end with exactly two participants.
+- A 3v3 battle runs end-to-end with exactly two participants and three Pokémon each.
 - Team totals and ratings aggregate all three Pokémon per participant.
-- Swaps, faints, and forced replacements work across the full three-slot team.
-- Committed fixtures and property tests cover the 3v3 shape.
+- Voluntary swaps, faints, forced choices, and sole replacements work across all three slots.
+- Committed fixtures plus observation and replay tests cover the 3v3 shape.
 
 ## Milestone 3: TUI (planned)
 

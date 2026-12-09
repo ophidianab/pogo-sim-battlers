@@ -1,0 +1,794 @@
+{
+  "fixtureVersion": 1,
+  "caseId": "team-3v3-voluntary-swap",
+  "reference": {
+    "repository": "git@github.com:pvpoke/pvpoke.git",
+    "commit": "3ca651c7c83f3d39704f33b28ac4ca01ae10bf16",
+    "gamemasterBlob": "f18467bc4ef139e47f357e05335ca0578c4c3857",
+    "generatorRevision": "pvpoke-node-harness-v6"
+  },
+  "input": {
+    "battleSetup": {
+      "battleId": "team-3v3-voluntary-swap",
+      "rngSeed": 7,
+      "cpLimit": 1500,
+      "participants": [
+        {
+          "participantId": "left",
+          "controllerType": "scripted",
+          "shieldsRemaining": 0,
+          "team": [
+            {
+              "pokemonId": "left-pidgey",
+              "build": {
+                "speciesId": "pidgey",
+                "level": 40,
+                "ivs": {
+                  "attack": 10,
+                  "defense": 10,
+                  "hp": 10
+                },
+                "shadow": false
+              },
+              "fastMove": "TACKLE",
+              "chargedMoves": [
+                "AERIAL_ACE"
+              ]
+            },
+            {
+              "pokemonId": "left-rattata",
+              "build": {
+                "speciesId": "rattata",
+                "level": 40,
+                "ivs": {
+                  "attack": 10,
+                  "defense": 10,
+                  "hp": 10
+                },
+                "shadow": false
+              },
+              "fastMove": "TACKLE",
+              "chargedMoves": [
+                "BODY_SLAM"
+              ]
+            },
+            {
+              "pokemonId": "left-pidgey-2",
+              "build": {
+                "speciesId": "pidgey",
+                "level": 40,
+                "ivs": {
+                  "attack": 10,
+                  "defense": 10,
+                  "hp": 10
+                },
+                "shadow": false
+              },
+              "fastMove": "TACKLE",
+              "chargedMoves": [
+                "AERIAL_ACE"
+              ]
+            }
+          ]
+        },
+        {
+          "participantId": "right",
+          "controllerType": "scripted",
+          "shieldsRemaining": 0,
+          "team": [
+            {
+              "pokemonId": "right-rattata",
+              "build": {
+                "speciesId": "rattata",
+                "level": 10,
+                "ivs": {
+                  "attack": 10,
+                  "defense": 10,
+                  "hp": 10
+                },
+                "shadow": false
+              },
+              "fastMove": "TACKLE",
+              "chargedMoves": [
+                "BODY_SLAM"
+              ]
+            },
+            {
+              "pokemonId": "right-pidgey",
+              "build": {
+                "speciesId": "pidgey",
+                "level": 10,
+                "ivs": {
+                  "attack": 10,
+                  "defense": 10,
+                  "hp": 10
+                },
+                "shadow": false
+              },
+              "fastMove": "TACKLE",
+              "chargedMoves": [
+                "AERIAL_ACE"
+              ]
+            },
+            {
+              "pokemonId": "right-rattata-2",
+              "build": {
+                "speciesId": "rattata",
+                "level": 10,
+                "ivs": {
+                  "attack": 10,
+                  "defense": 10,
+                  "hp": 10
+                },
+                "shadow": false
+              },
+              "fastMove": "TACKLE",
+              "chargedMoves": [
+                "BODY_SLAM"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "steps": [
+      {
+        "actionRequests": [
+          {
+            "participantId": "left",
+            "turn": 0,
+            "actionType": "swap",
+            "payload": {
+              "targetSlot": 1
+            }
+          },
+          {
+            "participantId": "right",
+            "turn": 0,
+            "actionType": "swap",
+            "payload": {
+              "targetSlot": 2
+            }
+          }
+        ],
+        "shieldDecisions": []
+      },
+      {
+        "repeatCount": 7,
+        "actionRequests": [
+          {
+            "participantId": "left",
+            "turn": 1,
+            "actionType": "fastMove",
+            "payload": {
+              "moveId": "TACKLE"
+            }
+          },
+          {
+            "participantId": "right",
+            "turn": 1,
+            "actionType": "fastMove",
+            "payload": {
+              "moveId": "TACKLE"
+            }
+          }
+        ],
+        "shieldDecisions": []
+      },
+      {
+        "stepKind": "forcedSwitch",
+        "actionRequests": [
+          {
+            "participantId": "right",
+            "turn": 8,
+            "actionType": "swap",
+            "payload": {
+              "targetSlot": 0
+            }
+          }
+        ],
+        "shieldDecisions": []
+      },
+      {
+        "repeatCount": 100,
+        "actionRequests": [
+          {
+            "participantId": "left",
+            "turn": 8,
+            "actionType": "fastMove",
+            "payload": {
+              "moveId": "TACKLE"
+            }
+          },
+          {
+            "participantId": "right",
+            "turn": 8,
+            "actionType": "fastMove",
+            "payload": {
+              "moveId": "TACKLE"
+            }
+          }
+        ],
+        "shieldDecisions": []
+      }
+    ]
+  },
+  "expectedResult": {
+    "battleId": "team-3v3-voluntary-swap",
+    "outcome": "participant_0_win",
+    "winner": "left",
+    "loser": "right",
+    "participants": [
+      {
+        "participantId": "left",
+        "side": "left",
+        "rating": 921,
+        "finalHp": 246,
+        "maxHp": 292,
+        "opponentDamage": 148,
+        "opponentMaxHp": 148
+      },
+      {
+        "participantId": "right",
+        "side": "right",
+        "rating": 78,
+        "finalHp": 0,
+        "maxHp": 148,
+        "opponentDamage": 46,
+        "opponentMaxHp": 292
+      }
+    ],
+    "timeline": [
+      {
+        "turn": 0,
+        "timestamp": 0,
+        "events": [
+          {
+            "kind": "swap",
+            "participantId": "left",
+            "species": "rattata"
+          },
+          {
+            "kind": "swap",
+            "participantId": "right",
+            "species": "rattata"
+          }
+        ]
+      },
+      {
+        "turn": 1,
+        "timestamp": 500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 2,
+        "timestamp": 1000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 3,
+        "timestamp": 1500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 4,
+        "timestamp": 2000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 5,
+        "timestamp": 2500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 6,
+        "timestamp": 3000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 7,
+        "timestamp": 3500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          },
+          {
+            "kind": "faint",
+            "participantId": "right",
+            "species": "rattata"
+          },
+          {
+            "kind": "swap",
+            "participantId": "right",
+            "species": "rattata"
+          }
+        ]
+      },
+      {
+        "turn": 8,
+        "timestamp": 4000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 9,
+        "timestamp": 4500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 10,
+        "timestamp": 5000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 11,
+        "timestamp": 5500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 12,
+        "timestamp": 6000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 13,
+        "timestamp": 6500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 14,
+        "timestamp": 7000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 7,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          },
+          {
+            "kind": "faint",
+            "participantId": "right",
+            "species": "rattata"
+          },
+          {
+            "kind": "swap",
+            "participantId": "right",
+            "species": "pidgey"
+          }
+        ]
+      },
+      {
+        "turn": 15,
+        "timestamp": 7500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 16,
+        "timestamp": 8000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 17,
+        "timestamp": 8500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 18,
+        "timestamp": 9000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 19,
+        "timestamp": 9500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 20,
+        "timestamp": 10000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 21,
+        "timestamp": 10500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 22,
+        "timestamp": 11000,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          }
+        ]
+      },
+      {
+        "turn": 23,
+        "timestamp": 11500,
+        "events": [
+          {
+            "kind": "tap_interaction",
+            "participantId": "left",
+            "targetParticipantId": "right",
+            "moveId": "TACKLE",
+            "damage": 6,
+            "durationMs": 500
+          },
+          {
+            "kind": "tap_interaction",
+            "participantId": "right",
+            "targetParticipantId": "left",
+            "moveId": "TACKLE",
+            "damage": 2,
+            "durationMs": 500
+          },
+          {
+            "kind": "faint",
+            "participantId": "right",
+            "species": "pidgey"
+          }
+        ]
+      }
+    ],
+    "totalTurns": 24,
+    "battleDuration": 12000,
+    "termination": "knockout"
+  }
+}

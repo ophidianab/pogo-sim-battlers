@@ -358,6 +358,8 @@ OPPONENT SIDE (limited visibility):
 
 This visibility model mirrors in-game information: players see opponent species and shield count, learn opponent moves after they resolve, track their own cooldowns for informed decisions, and use move history to predict future actions.
 
+**3v3 visibility.** The observation schema is already team-size agnostic and does not change for three-Pokémon teams, so no observation-version bump is required. For a 3v3 observation, `self.bench` lists both non-active team members in team slot order with raw HP, max HP, and HP percentage (including fainted members); `self.forcedSwitchOptions` lists up to two candidate slots in team slot order while a forced choice is pending; and `opponent.benchCount` reports `2`.
+
 Proposed JSON schema for the battle result payload contract:
 
 ```json
@@ -615,12 +617,21 @@ The TUI must remain a thin presentation concern and must not own battle logic.
 - produce timeline and rating output
 - validate parity against known baseline behavior
 
-### Phase 2: generic structural expansion
+### Phase 2: generic structural expansion and 3v3 validation
 
 - widen team-size support beyond the current baseline
 - generalize action ordering for larger teams while preserving the two-participant model
 - expand the observation model for multi-Pokémon team visibility
 - preserve replayability and deterministic transition semantics
+
+Milestone 2 validates the standard symmetric 3v3 shape without changing the generic-N engine:
+
+- run a three-Pokémon-per-participant battle end-to-end, including the third team slot
+- verify self bench ordering and opponent bench count in observations
+- verify two-option forced-switch ordering and sole auto-replacement
+- verify team totals and ratings aggregate all three Pokémon
+- confirm replay and determinism at 3v3
+- add cross-engine 3v3 fixtures and document any remaining normalization deltas
 
 ## 11. Verification Strategy
 
@@ -795,6 +806,7 @@ Multi-Pokémon fixtures add the following normalization rules and reference limi
 - PvPoke's simulated timeline has no `switch` event. The harness synthesizes a `swap` event from each accepted voluntary switch, from each automatic sole replacement, and from each scripted forced replacement. The event records the incoming `species`. Voluntary swaps are emitted before that turn's damage events; faint and forced-replacement swaps are emitted after the faint event on the faint turn, matching engine ordering.
 - PvPoke shields are stored on the active Pokémon in simulation, while the engine tracks shields per participant. Before a team member is installed, the harness synchronizes every bench member's starting shields to the participant's current remaining shields so shields do not reset on a switch.
 - PvPoke's sandbox switch lookup only recognizes a team-index action when the outgoing Pokémon's charged-move array is longer than that index. The harness pads the charged-move array with a harmless unused move when a fixture uses a team larger than the natural two-move array; the padding never appears in a scripted action or expected result.
+- A 3v3 fixture exercises the third team slot. The harness pads every team member's charged-move array to length three so PvPoke's sandbox switch lookup can address slot 2; the padded move is never scripted or compared. The existing cross-engine limits still apply: no same-turn voluntary swap against incoming damage, no charged-move knockout that leaves a living bench replacement, and no simultaneous knockout.
 - PvPoke resolves a switch and the opponent's fast move in the same turn using references captured before the switch, so incoming damage can target the outgoing Pokémon. The engine intentionally resolves swaps before damage. Fixtures therefore use same-turn voluntary swaps only when both participants switch or the opponent waits; the engine's swap-before-damage rule remains covered by targeted Rust tests.
 - PvPoke emits a single battle-wide `switchAvailable` display marker at 45 seconds of matchup time, independent of its switch timer. The engine instead emits one `switchAvailable` per participant when that participant's voluntary-switch cooldown (90 turns, started by a voluntary swap) reaches zero. Because the events differ in both meaning and timing, cross-engine fixtures do not cross PvPoke's 45-second marker; the engine event is covered by Rust unit tests.
 - Expected ratings for a multi-Pokémon team are derived from summed team HP with the same formula the engine uses. PvPoke's own battle-rating helper only considers the two active Pokémon, so it is not used as the oracle for team totals.
@@ -820,7 +832,10 @@ The initial fixture set starts with a deterministic neutral fast-move battle, th
 | Voluntary swap | `multi-voluntary-swap` | — |
 | Sole forced replacement | `multi-faint-sole-replacement` | — |
 | Multi-bench forced choice | `multi-forced-switch-choice` | — |
-| Team totals, ratings, and team-wipe outcome | `multi-voluntary-swap` | — |
+| Team totals, ratings, and team-wipe outcome | `multi-voluntary-swap`, `team-3v3-voluntary-swap` | — |
+| 3v3 voluntary swaps through slots 1 and 2 | `team-3v3-voluntary-swap` | — |
+| 3v3 forced choice with two living bench | `team-3v3-forced-replacements` | — |
+| 3v3 sole replacement and team wipe | `team-3v3-forced-replacements` | — |
 | Same-turn voluntary swap plus incoming damage | Not used (swap-before-damage ordering differs) | Targeted Rust tests |
 | Simultaneous-KO event ordering | Not used (faint ordering differs) | Targeted Rust tests |
 | Charged-move KO with a living bench replacement | Not used (reference damage offset) | Targeted Rust tests |
@@ -828,6 +843,8 @@ The initial fixture set starts with a deterministic neutral fast-move battle, th
 | `switchAvailable` timing | Not used (PvPoke global 45 s marker vs. per-participant cooldown) | Rust unit tests |
 | Turn-budget termination | No reference equivalent | Rust unit and replay tests |
 | Random player decisions | No reference equivalent (scripted actions only) | Not applicable |
+
+Milestone 2 adds full 3v3 coverage through `team-3v3-voluntary-swap` and `team-3v3-forced-replacements`. Any 3v3-specific delta discovered during fixture generation is documented above before a fixture is accepted.
 
 ### RNG, chance-based effects, and equal-CMP ordering
 

@@ -101,6 +101,8 @@ The simulator should continue to use a team-based structure for Pokémon GO-styl
 - type effectiveness uses the PvPoke defensive-type trait chart for all 18 types; weakness, resistance, and immunity modifiers multiply across a defender's types, with immunity applying the documented double-resisted multiplier; the source data's `none` secondary-type sentinel is neutral
 - battle-relevant data remains derived from the central immutable turn snapshot
 
+**Milestone 2 (3v3) scope.** The standard 3v3 shape is exactly two participants with three Pokémon each (one active plus two bench). It is a validation target, not a hard cap: the engine continues to accept any non-empty team size, and asymmetric compositions remain valid. Team order is fixed by the setup and the first team slot is the initial active Pokémon; team preview and lead selection are outside the engine contract. Team totals, ratings, and the turn-budget tiebreaker aggregate all team members rather than only the active Pokémon.
+
 ## 4. Turn Resolution Model
 
 ### 4.1 State transition function

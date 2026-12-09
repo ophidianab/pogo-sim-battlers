@@ -149,7 +149,8 @@ fn hp_percentage(current_hp: u32, max_hp: u32) -> f32 {
 mod tests {
     use crate::model::{
         BattleSnapshot, CombatStats, ControllerType, Cooldowns, MoveState, ParticipantState,
-        PokemonFlags, PokemonState, Side, StatStages, TimelineEvent, TimelineEventKind, TurnRecord,
+        PendingForcedSwap, PokemonFlags, PokemonState, Side, StatStages, TimelineEvent,
+        TimelineEventKind, TurnRecord,
     };
 
     use super::{ObservationError, build_observation};
@@ -263,6 +264,53 @@ mod tests {
         assert!(json["opponent"]["active"].get("currentHp").is_none());
         assert!(json["opponent"].get("energy").is_none());
         assert!(json["opponent"]["active"].get("statStages").is_none());
+    }
+
+    #[test]
+    fn three_v_three_observation_lists_both_bench_entries_in_slot_order() {
+        let mut battle_state = state();
+        battle_state.participants[0]
+            .team
+            .push(pokemon(2, "Third", 40));
+        battle_state.participants[1]
+            .team
+            .push(pokemon(2, "Third", 30));
+
+        let observation = build_observation(&battle_state, "left", "2.3", 1).unwrap();
+
+        let slots: Vec<_> = observation
+            .self_view
+            .bench
+            .iter()
+            .map(|bench| bench.slot)
+            .collect();
+        assert_eq!(slots, vec![1, 2]);
+        assert_eq!(observation.opponent.bench_count, 2);
+    }
+
+    #[test]
+    fn three_v_three_forced_switch_options_preserve_team_slot_order() {
+        let mut battle_state = state();
+        battle_state.participants[0]
+            .team
+            .push(pokemon(2, "Third", 40));
+        battle_state.participants[0].team[0].current_hp = 0;
+        battle_state.participants[0].team[0].flags.fainted = true;
+        battle_state.participants[0].team[0].is_active = false;
+        battle_state.pending_forced_swaps.push(PendingForcedSwap {
+            participant_id: "left".to_owned(),
+            options: vec![1, 2],
+        });
+
+        let observation = build_observation(&battle_state, "left", "2.3", 1).unwrap();
+
+        let slots: Vec<_> = observation
+            .self_view
+            .forced_switch_options
+            .iter()
+            .map(|option| option.slot)
+            .collect();
+        assert_eq!(slots, vec![1, 2]);
     }
 
     #[test]

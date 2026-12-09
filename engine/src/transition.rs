@@ -2222,6 +2222,69 @@ mod tests {
     }
 
     #[test]
+    fn three_v_three_forced_choice_then_sole_replacement_uses_the_last_slot() {
+        let mut state = snapshot();
+        state.participants[0].team[0].current_hp = 1;
+        let mut bench_one = pokemon(1, "charmander");
+        bench_one.is_active = false;
+        let mut bench_two = pokemon(2, "squirtle");
+        bench_two.is_active = false;
+        state.participants[0].team.push(bench_one);
+        state.participants[0].team.push(bench_two);
+
+        let catalog = DataCatalog::embedded().unwrap();
+        let faint_left = |snapshot: &BattleSnapshot| {
+            [
+                ActionRequest {
+                    participant_id: "left".to_owned(),
+                    turn: snapshot.turn,
+                    action: PlayerAction::Wait,
+                },
+                ActionRequest {
+                    participant_id: "right".to_owned(),
+                    turn: snapshot.turn,
+                    action: PlayerAction::FastMove {
+                        move_id: "TACKLE".to_owned(),
+                    },
+                },
+            ]
+        };
+
+        let first = resolve_turn(&state, &faint_left(&state), &catalog).unwrap();
+        let after_first = first.next_snapshot.clone();
+        let pending = after_first
+            .pending_forced_swaps
+            .iter()
+            .find(|pending| pending.participant_id == "left")
+            .expect("two living replacements must create a forced choice");
+        assert_eq!(pending.options, vec![1, 2]);
+        assert_eq!(after_first.participants[0].active_pokemon_index, 0);
+
+        let choice = [ActionRequest {
+            participant_id: "left".to_owned(),
+            turn: after_first.turn,
+            action: PlayerAction::Swap { target_slot: 1 },
+        }];
+        let chosen = resolve_turn(&after_first, &choice, &catalog).unwrap();
+        let mut after_choice = chosen.next_snapshot;
+        assert_eq!(after_choice.turn, after_first.turn);
+        assert_eq!(after_choice.participants[0].active_pokemon_index, 1);
+        assert!(after_choice.pending_forced_swaps.is_empty());
+
+        after_choice.participants[0].team[1].current_hp = 1;
+        let second = resolve_turn(&after_choice, &faint_left(&after_choice), &catalog).unwrap();
+        let after_second_faint = second.next_snapshot;
+
+        assert!(after_second_faint.pending_forced_swaps.is_empty());
+        assert_eq!(after_second_faint.participants[0].active_pokemon_index, 2);
+        assert!(second.timeline_entries.iter().any(|event| {
+            event.kind == TimelineEventKind::Swap
+                && event.participant_id == "left"
+                && event.species.as_deref() == Some("squirtle")
+        }));
+    }
+
+    #[test]
     fn fainted_active_is_forced_to_the_next_living_bench_pokemon() {
         let mut state = snapshot();
         state.participants[0].team[0].current_hp = 1;

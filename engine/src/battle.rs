@@ -752,6 +752,49 @@ mod tests {
         }
     }
 
+    fn three_v_three_setup() -> BattleSetup {
+        let team = |participant_id: &str, species_id: &str, fast_move: &str, charged_move: &str| {
+            (0..3)
+                .map(|slot| {
+                    PokemonSetup::new(
+                        format!("{participant_id}-pokemon-{slot}"),
+                        PokemonBuildInput {
+                            species_id: species_id.to_owned(),
+                            level: 20.0,
+                            ivs: IndividualValues {
+                                attack: 10,
+                                defense: 10,
+                                hp: 10,
+                            },
+                            shadow: false,
+                        },
+                        fast_move,
+                        vec![charged_move.to_owned()],
+                    )
+                })
+                .collect()
+        };
+        BattleSetup {
+            battle_id: "three-v-three".to_owned(),
+            rng_seed: 11,
+            max_turns: Some(3),
+            participants: [
+                ParticipantSetup {
+                    participant_id: "left".to_owned(),
+                    controller_type: ControllerType::Scripted,
+                    shields_remaining: 2,
+                    team: team("left", "bulbasaur", "VINE_WHIP", "SEED_BOMB"),
+                },
+                ParticipantSetup {
+                    participant_id: "right".to_owned(),
+                    controller_type: ControllerType::Scripted,
+                    shields_remaining: 2,
+                    team: team("right", "squirtle", "BUBBLE", "AQUA_TAIL"),
+                },
+            ],
+        }
+    }
+
     #[test]
     fn initialization_builds_a_seeded_ordered_one_v_one_snapshot() {
         let catalog = DataCatalog::embedded().unwrap();
@@ -1322,5 +1365,90 @@ mod tests {
         assert_eq!(result.termination, BattleTermination::TurnBudgetExceeded);
         let json = serde_json::to_value(&result).unwrap();
         assert_eq!(json["termination"], "turn_budget_exceeded");
+    }
+
+    #[test]
+    fn three_v_three_team_totals_and_ratings_aggregate_every_pokemon() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let mut setup = three_v_three_setup();
+        setup.max_turns = None;
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+
+        for member in &mut runner.snapshot.participants[0].team {
+            member.current_hp = member.max_hp / 2;
+        }
+        for member in &mut runner.snapshot.participants[1].team {
+            member.current_hp = 0;
+            member.flags.fainted = true;
+        }
+
+        let result = runner.result().unwrap();
+        let left_max: u32 = runner.snapshot.participants[0]
+            .team
+            .iter()
+            .map(|pokemon| pokemon.max_hp)
+            .sum();
+        let left_final: u32 = runner.snapshot.participants[0]
+            .team
+            .iter()
+            .map(|pokemon| pokemon.max_hp / 2)
+            .sum();
+        let right_max: u32 = runner.snapshot.participants[1]
+            .team
+            .iter()
+            .map(|pokemon| pokemon.max_hp)
+            .sum();
+
+        assert_eq!(result.outcome, BattleOutcome::Participant0Win);
+        assert_eq!(result.termination, BattleTermination::Knockout);
+        assert_eq!(result.participants[0].max_hp, left_max);
+        assert_eq!(result.participants[0].final_hp, left_final);
+        assert_eq!(result.participants[0].opponent_max_hp, right_max);
+        assert_eq!(result.participants[0].opponent_damage, right_max);
+        let expected_rating =
+            (500.0 * (f64::from(left_final) / f64::from(left_max) + 1.0)).floor() as u16;
+        assert_eq!(result.participants[0].rating, expected_rating);
+        assert_eq!(result.participants[1].final_hp, 0);
+    }
+
+    #[test]
+    fn three_v_three_battle_replays_deterministically() {
+        let catalog = DataCatalog::embedded().unwrap();
+        let setup = three_v_three_setup();
+        let mut runner = BattleRunner::new(&setup, &catalog).unwrap();
+        assert_eq!(runner.snapshot().participants()[0].team.len(), 3);
+        assert_eq!(runner.snapshot().participants()[1].team.len(), 3);
+
+        let mut recorder =
+            ReplayRecorder::new(runner.snapshot().clone(), "embedded-test-v1").unwrap();
+        while !runner.is_finished() {
+            let turn = runner.snapshot().turn();
+            let requests = [
+                ActionRequest {
+                    participant_id: "left".to_owned(),
+                    turn,
+                    action: PlayerAction::FastMove {
+                        move_id: "VINE_WHIP".to_owned(),
+                    },
+                },
+                ActionRequest {
+                    participant_id: "right".to_owned(),
+                    turn,
+                    action: PlayerAction::FastMove {
+                        move_id: "BUBBLE".to_owned(),
+                    },
+                },
+            ];
+            runner
+                .advance_turn_with_observer(&requests, &[], &mut recorder)
+                .unwrap();
+        }
+
+        let replayed = recorder
+            .finish()
+            .replay(&catalog, "embedded-test-v1")
+            .unwrap();
+        assert_eq!(&replayed, runner.snapshot());
+        assert_eq!(replayed.turn(), 3);
     }
 }
